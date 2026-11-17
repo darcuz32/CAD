@@ -28,6 +28,27 @@ $menu = [
         'permission' => 'roles.view',
         'icon'       => '<path d="M12 3l8 4.5v9l-8 4.5l-8 -4.5v-9l8 -4.5"/><path d="M12 12l8 -4.5"/><path d="M12 12v9"/><path d="M12 12l-8 -4.5"/>',
     ],
+    [
+        'label'      => 'Tipos de incidentes',
+        'url'        => 'incident-types',
+        'active'     => 'incident-types*',
+        'permission' => 'incident_types.view',
+        'icon'       => '<path d="M12 9v4"/><path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0z"/><path d="M12 16h.01"/>',
+    ],
+    [
+        'label'      => 'Subtipos de incidentes',
+        'url'        => 'incident-subtypes',
+        'active'     => 'incident-subtypes*',
+        'permission' => 'incident_subtypes.view',
+        'icon'       => '<path d="M4 6h16"/><path d="M4 12h10"/><path d="M4 18h6"/><path d="M18 15l3 3l-3 3"/>',
+    ],
+    [
+        'label'      => 'Corporaciones',
+        'url'        => 'corporations',
+        'active'     => 'corporations*',
+        'permission' => 'corporations.view',
+        'icon'       => '<path d="M3 21h18"/><path d="M5 21v-14l8 -4v18"/><path d="M19 21v-10l-6 -4"/><path d="M9 9l0 .01"/><path d="M9 12l0 .01"/><path d="M9 15l0 .01"/><path d="M9 18l0 .01"/>',
+    ],
 ];
 
 $isActive = static function (array $item): bool {

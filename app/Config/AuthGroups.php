@@ -57,6 +57,20 @@ class AuthGroups extends ShieldAuthGroups
         'roles.view'               => 'Ver roles y sus permisos',
         'roles.create'             => 'Añadir roles',
         'roles.edit'               => 'Editar roles (incluido eliminarlos)',
+        'incident_types.view'   => 'Ver tipos de incidentes',
+        'incident_types.create' => 'Añadir tipos de incidentes',
+        'incident_types.edit'   => 'Editar tipos de incidentes',
+        'incident_types.delete' => 'Eliminar tipos de incidentes',
+
+        'incident_subtypes.view'   => 'Ver subtipos de incidentes',
+        'incident_subtypes.create' => 'Añadir subtipos de incidentes',
+        'incident_subtypes.edit'   => 'Editar subtipos de incidentes',
+        'incident_subtypes.delete' => 'Eliminar subtipos de incidentes',
+
+        'corporations.view'   => 'Ver corporaciones',
+        'corporations.create' => 'Añadir corporaciones',
+        'corporations.edit'   => 'Editar corporaciones',
+        'corporations.delete' => 'Eliminar corporaciones',
     ];
 
     /**

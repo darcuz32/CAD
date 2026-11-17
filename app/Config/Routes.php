@@ -80,4 +80,98 @@ $routes->post('login', '\CodeIgniter\Shield\Controllers\LoginController::loginAc
     'filter' => ['csrf', 'auth-rates'],
 ]);
 
+// Tipos de incidentes
+$routes->get('incident-types', 'IncidentTypes::index', [
+    'as'     => 'incident-types',
+    'filter' => 'permission:incident_types.view',
+]);
+$routes->get('incident-types/data', 'IncidentTypes::data', [
+    'as'     => 'incident-types.data',
+    'filter' => 'permission:incident_types.view',
+]);
+$routes->get('incident-types/options', 'IncidentTypes::options', [
+    'as'     => 'incident-types.options',
+    'filter' => 'permission:incident_subtypes.view',
+]);
+$routes->get('incident-types/new', 'IncidentTypes::new', [
+    'as'     => 'incident-types.new',
+    'filter' => 'permission:incident_types.create',
+]);
+$routes->post('incident-types', 'IncidentTypes::create', [
+    'as'     => 'incident-types.create',
+    'filter' => ['csrf', 'permission:incident_types.create'],
+]);
+$routes->get('incident-types/(:num)/edit', 'IncidentTypes::edit/$1', [
+    'as'     => 'incident-types.edit',
+    'filter' => 'permission:incident_types.edit',
+]);
+$routes->post('incident-types/(:num)', 'IncidentTypes::update/$1', [
+    'as'     => 'incident-types.update',
+    'filter' => ['csrf', 'permission:incident_types.edit'],
+]);
+$routes->post('incident-types/(:num)/delete', 'IncidentTypes::delete/$1', [
+    'as'     => 'incident-types.delete',
+    'filter' => ['csrf', 'permission:incident_types.delete'],
+]);
+
+// Corporaciones
+$routes->get('corporations', 'Corporations::index', [
+    'as'     => 'corporations',
+    'filter' => 'permission:corporations.view',
+]);
+$routes->get('corporations/data', 'Corporations::data', [
+    'as'     => 'corporations.data',
+    'filter' => 'permission:corporations.view',
+]);
+$routes->get('corporations/new', 'Corporations::new', [
+    'as'     => 'corporations.new',
+    'filter' => 'permission:corporations.create',
+]);
+$routes->post('corporations', 'Corporations::create', [
+    'as'     => 'corporations.create',
+    'filter' => ['csrf', 'permission:corporations.create'],
+]);
+$routes->get('corporations/(:num)/edit', 'Corporations::edit/$1', [
+    'as'     => 'corporations.edit',
+    'filter' => 'permission:corporations.edit',
+]);
+$routes->post('corporations/(:num)', 'Corporations::update/$1', [
+    'as'     => 'corporations.update',
+    'filter' => ['csrf', 'permission:corporations.edit'],
+]);
+$routes->post('corporations/(:num)/delete', 'Corporations::delete/$1', [
+    'as'     => 'corporations.delete',
+    'filter' => ['csrf', 'permission:corporations.delete'],
+]);
+
+// Subtipos de incidentes
+$routes->get('incident-subtypes', 'IncidentSubtypes::index', [
+    'as'     => 'incident-subtypes',
+    'filter' => 'permission:incident_subtypes.view',
+]);
+$routes->get('incident-subtypes/data', 'IncidentSubtypes::data', [
+    'as'     => 'incident-subtypes.data',
+    'filter' => 'permission:incident_subtypes.view',
+]);
+$routes->get('incident-subtypes/new', 'IncidentSubtypes::new', [
+    'as'     => 'incident-subtypes.new',
+    'filter' => 'permission:incident_subtypes.create',
+]);
+$routes->post('incident-subtypes', 'IncidentSubtypes::create', [
+    'as'     => 'incident-subtypes.create',
+    'filter' => ['csrf', 'permission:incident_subtypes.create'],
+]);
+$routes->get('incident-subtypes/(:num)/edit', 'IncidentSubtypes::edit/$1', [
+    'as'     => 'incident-subtypes.edit',
+    'filter' => 'permission:incident_subtypes.edit',
+]);
+$routes->post('incident-subtypes/(:num)', 'IncidentSubtypes::update/$1', [
+    'as'     => 'incident-subtypes.update',
+    'filter' => ['csrf', 'permission:incident_subtypes.edit'],
+]);
+$routes->post('incident-subtypes/(:num)/delete', 'IncidentSubtypes::delete/$1', [
+    'as'     => 'incident-subtypes.delete',
+    'filter' => ['csrf', 'permission:incident_subtypes.delete'],
+]);
+
 service('auth')->routes($routes);

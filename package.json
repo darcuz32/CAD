@@ -1,6 +1,7 @@
 {
   "dependencies": {
     "@tabler/core": "^1.7.5",
-    "datatables.net-bs5": "^3.1.5"
+    "datatables.net-bs5": "^3.1.5",
+    "tom-select": "2.6.2"
   }
 }
