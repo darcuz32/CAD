@@ -55,3 +55,28 @@ Events::on('pre_system', static function (): void {
         }
     }
 });
+
+// Audit trail for sign-in activity (table audit_logs, see App\Services\AuditService).
+Events::on('login', static function ($user): void {
+    if ($user === null) {
+        return;
+    }
+
+    if ($user->isActivated()) {
+        service('audit')->login((int) $user->id);
+    } else {
+        // Inactive users are logged out by the session filter on their next request.
+        service('audit')->loginFailed((string) $user->username);
+    }
+});
+
+Events::on('logout', static function ($user): void {
+    if ($user !== null) {
+        service('audit')->logout((int) $user->id);
+    }
+});
+
+Events::on('failedLogin', static function (array $credentials): void {
+    // Never log the password: only the identifier that was typed.
+    service('audit')->loginFailed((string) ($credentials['email'] ?? $credentials['username'] ?? ''));
+});

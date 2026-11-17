@@ -4,11 +4,15 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Entities\User as AppUser;
 use CodeIgniter\Shield\Models\UserModel as ShieldUserModel;
 use CodeIgniter\Shield\Entities\User;
 
 class UserModel extends ShieldUserModel
 {
+    // Users are returned as App\Entities\User so can() uses the database-backed RBAC.
+    protected $returnType = AppUser::class;
+
     protected function initialize(): void
     {
         parent::initialize();

@@ -75,8 +75,12 @@ class CreateAdmin extends BaseCommand
             return;
         }
 
+        // El primer usuario nace activo para que pueda iniciar sesión.
+        $created = $users->findById($users->getInsertID());
+        $created->activate();
+
         CLI::newLine();
-        CLI::write('Administrador inicial creado correctamente.', 'green');
+        CLI::write('Administrador inicial creado correctamente (activo).', 'green');
         CLI::write("Username: {$username}");
     }
 }

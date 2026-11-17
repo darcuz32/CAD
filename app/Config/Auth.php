@@ -78,8 +78,9 @@ class Auth extends ShieldAuth
         'login'             => '/',
         'logout'            => 'login',
         'force_reset'       => '/',
-        'permission_denied' => '/',
-        'group_denied'      => '/',
+        // Users without a permission go to a page that only needs a login (no redirect loop).
+        'permission_denied' => '/access-denied',
+        'group_denied'      => '/access-denied',
     ];
 
     /**
@@ -147,8 +148,8 @@ class Auth extends ShieldAuth
      */
     public array $authenticationChain = [
         'session',
-        'tokens',
-        'hmac',
+        // 'tokens',  // API tokens are not used (their tables were removed)
+        // 'hmac',
         // 'jwt',
     ];
 

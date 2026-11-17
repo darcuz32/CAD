@@ -3,7 +3,10 @@
 namespace Config;
 
 use App\Models\AuditLogModel;
+use App\Models\UserModel;
 use App\Services\AuditService;
+use App\Services\RbacService;
+use App\Services\UserAdminService;
 use CodeIgniter\Config\BaseService;
 
 /**
@@ -44,5 +47,31 @@ class Services extends BaseService
         }
 
         return new AuditService(model(AuditLogModel::class, false));
+    }
+
+    /**
+     * Dynamic roles and per-user permissions (see App\Services\RbacService).
+     *
+     * Usage: service('rbac')->userCan($userId, 'users.edit');
+     */
+    public static function rbac(bool $getShared = true): RbacService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('rbac');
+        }
+
+        return new RbacService(db_connect());
+    }
+
+    /**
+     * Creating, editing and deleting users (see App\Services\UserAdminService).
+     */
+    public static function userAdmin(bool $getShared = true): UserAdminService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('userAdmin');
+        }
+
+        return new UserAdminService(model(UserModel::class), service('rbac'), db_connect());
     }
 }

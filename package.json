@@ -1,5 +1,6 @@
 {
   "dependencies": {
-    "@tabler/core": "^1.7.5"
+    "@tabler/core": "^1.7.5",
+    "datatables.net-bs5": "^3.1.5"
   }
 }

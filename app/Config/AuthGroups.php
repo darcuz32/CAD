@@ -21,97 +21,52 @@ class AuthGroups extends ShieldAuthGroups
      * --------------------------------------------------------------------
      * Default Group
      * --------------------------------------------------------------------
-     * The group that a newly registered user is added to.
+     * The role a newly created user gets. Also the role that users of a
+     * deleted role are moved to (see migration 2026-11-17-020000).
      */
-    public string $defaultGroup = 'user';
+    public string $defaultGroup = 'operador';
 
     /**
      * --------------------------------------------------------------------
-     * Groups
+     * Groups (roles)
      * --------------------------------------------------------------------
-     * An associative array of the available groups in the system, where the keys
-     * are the group names and the values are arrays of the group info.
-     *
-     * Whatever value you assign as the key will be used to refer to the group
-     * when using functions such as:
-     *      $user->addGroup('superadmin');
+     * Roles are stored in the database (auth_roles) and managed on the Roles
+     * page. They are intentionally NOT defined here. The starting roles are
+     * seeded by the SeedSystemRoles migration.
      *
      * @var array<string, array<string, string>>
-     *
-     * @see https://codeigniter4.github.io/shield/quick_start_guide/using_authorization/#change-available-groups for more info
      */
-    public array $groups = [
-        'superadmin' => [
-            'title'       => 'Super Admin',
-            'description' => 'Complete control of the site.',
-        ],
-        'admin' => [
-            'title'       => 'Admin',
-            'description' => 'Day to day administrators of the site.',
-        ],
-        'developer' => [
-            'title'       => 'Developer',
-            'description' => 'Site programmers.',
-        ],
-        'user' => [
-            'title'       => 'User',
-            'description' => 'General users of the site. Often customers.',
-        ],
-        'beta' => [
-            'title'       => 'Beta User',
-            'description' => 'Has access to beta-level features.',
-        ],
-    ];
+    public array $groups = [];
 
     /**
      * --------------------------------------------------------------------
      * Permissions
      * --------------------------------------------------------------------
-     * The available permissions in the system.
-     *
-     * If a permission is not listed here it cannot be used.
+     * The permission catalogue. Permissions are defined in code because the
+     * code checks them; roles and users are assigned them in the database.
      */
     public array $permissions = [
-        'admin.access'        => 'Can access the sites admin area',
-        'admin.settings'      => 'Can access the main site settings',
-        'users.manage-admins' => 'Can manage other admins',
-        'users.create'        => 'Can create new non-admin users',
-        'users.edit'          => 'Can edit existing non-admin users',
-        'users.delete'        => 'Can delete existing non-admin users',
-        'beta.access'         => 'Can access beta-level features',
+        'home.view'                => 'Ver la página de inicio',
+
+        'users.view'               => 'Ver la lista de usuarios',
+        'users.create'             => 'Añadir usuarios',
+        'users.edit'               => 'Editar usuarios',
+        'users.delete'             => 'Eliminar usuarios',
+        'users.assign-permissions' => 'Asignar roles y permisos adicionales a usuarios',
+
+        'roles.view'               => 'Ver roles y sus permisos',
+        'roles.create'             => 'Añadir roles',
+        'roles.edit'               => 'Editar roles (incluido eliminarlos)',
     ];
 
     /**
      * --------------------------------------------------------------------
      * Permissions Matrix
      * --------------------------------------------------------------------
-     * Maps permissions to groups.
+     * Not used. Role permissions are stored in the database
+     * (auth_role_permissions) and managed on the Roles page.
      *
-     * This defines group-level permissions.
+     * @var array<string, list<string>>
      */
-    public array $matrix = [
-        'superadmin' => [
-            'admin.*',
-            'users.*',
-            'beta.*',
-        ],
-        'admin' => [
-            'admin.access',
-            'users.create',
-            'users.edit',
-            'users.delete',
-            'beta.access',
-        ],
-        'developer' => [
-            'admin.access',
-            'admin.settings',
-            'users.create',
-            'users.edit',
-            'beta.access',
-        ],
-        'user' => [],
-        'beta' => [
-            'beta.access',
-        ],
-    ];
+    public array $matrix = [];
 }
