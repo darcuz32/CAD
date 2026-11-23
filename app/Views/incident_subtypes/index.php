@@ -97,10 +97,10 @@
 
                         let html = '';
                         if (canEdit) {
-                            html += `<a href="${baseUrl}/${id}/edit" class="btn btn-sm btn-outline-primary me-1">Editar</a>`;
+                            html += `<a href="${baseUrl}/${id}/edit" class="btn btn-sm btn-primary me-1">Editar</a>`;
                         }
                         if (canDelete) {
-                            html += '<button type="button" class="btn btn-sm btn-outline-danger js-delete">Eliminar</button>';
+                            html += '<button type="button" class="btn btn-sm btn-danger js-delete">Eliminar</button>';
                         }
                         return html;
                     },

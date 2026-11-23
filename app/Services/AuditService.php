@@ -108,6 +108,7 @@ class AuditService
                 'new_values' => $new === [] ? null : $new,
                 'ip_address' => $this->ipAddress(),
                 'user_agent' => $this->userAgent(),
+                'region_code' => config('Region')->code,
             ], true);
 
             if ($id === false) {

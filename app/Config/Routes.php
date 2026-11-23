@@ -80,6 +80,66 @@ $routes->post('login', '\CodeIgniter\Shield\Controllers\LoginController::loginAc
     'filter' => ['csrf', 'auth-rates'],
 ]);
 
+// Servicios de emergencia
+$routes->get('servicios-emergencia', 'EmergencyServices::index', [
+    'as'     => 'emergency-services',
+    'filter' => 'permission:emergency_services.view',
+]);
+$routes->get('servicios-emergencia/data', 'EmergencyServices::data', [
+    'as'     => 'emergency-services.data',
+    'filter' => 'permission:emergency_services.view',
+]);
+$routes->get('servicios-emergencia/new', 'EmergencyServices::new', [
+    'as'     => 'emergency-services.new',
+    'filter' => 'permission:emergency_services.create',
+]);
+$routes->post('servicios-emergencia', 'EmergencyServices::create', [
+    'as'     => 'emergency-services.create',
+    'filter' => ['csrf', 'permission:emergency_services.create'],
+]);
+$routes->get('servicios-emergencia/(:num)/edit', 'EmergencyServices::edit/$1', [
+    'as'     => 'emergency-services.edit',
+    'filter' => 'permission:emergency_services.edit',
+]);
+$routes->post('servicios-emergencia/(:num)', 'EmergencyServices::update/$1', [
+    'as'     => 'emergency-services.update',
+    'filter' => ['csrf', 'permission:emergency_services.edit'],
+]);
+$routes->post('servicios-emergencia/(:num)/delete', 'EmergencyServices::delete/$1', [
+    'as'     => 'emergency-services.delete',
+    'filter' => ['csrf', 'permission:emergency_services.delete'],
+]);
+
+// Matriz de atención (tipos de incidente y las corporaciones que los atienden)
+$routes->get('attention-matrix', 'AttentionMatrix::index', [
+    'as'     => 'attention-matrix',
+    'filter' => 'permission:attention_matrix.view',
+]);
+$routes->get('attention-matrix/options/corporations', 'AttentionMatrix::optionsCorporations', [
+    'as'     => 'attention-matrix.options.corporations',
+    'filter' => 'permission:attention_matrix.view',
+]);
+$routes->get('attention-matrix/new', 'AttentionMatrix::new', [
+    'as'     => 'attention-matrix.new',
+    'filter' => 'permission:attention_matrix.create',
+]);
+$routes->post('attention-matrix', 'AttentionMatrix::create', [
+    'as'     => 'attention-matrix.create',
+    'filter' => ['csrf', 'permission:attention_matrix.create'],
+]);
+$routes->get('attention-matrix/(:num)/edit', 'AttentionMatrix::edit/$1', [
+    'as'     => 'attention-matrix.edit',
+    'filter' => 'permission:attention_matrix.edit',
+]);
+$routes->post('attention-matrix/(:num)', 'AttentionMatrix::update/$1', [
+    'as'     => 'attention-matrix.update',
+    'filter' => ['csrf', 'permission:attention_matrix.edit'],
+]);
+$routes->post('attention-matrix/(:num)/delete', 'AttentionMatrix::delete/$1', [
+    'as'     => 'attention-matrix.delete',
+    'filter' => ['csrf', 'permission:attention_matrix.delete'],
+]);
+
 // Tipos de incidentes
 $routes->get('incident-types', 'IncidentTypes::index', [
     'as'     => 'incident-types',
@@ -112,6 +172,193 @@ $routes->post('incident-types/(:num)', 'IncidentTypes::update/$1', [
 $routes->post('incident-types/(:num)/delete', 'IncidentTypes::delete/$1', [
     'as'     => 'incident-types.delete',
     'filter' => ['csrf', 'permission:incident_types.delete'],
+]);
+
+// Incidentes
+$routes->post('incidents/draft', 'Incidents::draft', [
+    'as'     => 'incidents.draft',
+    'filter' => ['csrf', 'permission:incidents.create'],
+]);
+// Catálogos de Extorsiones (un controlador para los cinco; la clave de la URL elige el catálogo)
+$routes->get('extortion-catalogs/(:segment)', 'ExtortionCatalogs::index/$1', [
+    'as'     => 'extortion-catalogs',
+    'filter' => 'permission:extortion_catalogs.view',
+]);
+$routes->get('extortion-catalogs/(:segment)/new', 'ExtortionCatalogs::new/$1', [
+    'as'     => 'extortion-catalogs.new',
+    'filter' => 'permission:extortion_catalogs.create',
+]);
+$routes->post('extortion-catalogs/(:segment)', 'ExtortionCatalogs::create/$1', [
+    'as'     => 'extortion-catalogs.create',
+    'filter' => ['csrf', 'permission:extortion_catalogs.create'],
+]);
+$routes->get('extortion-catalogs/(:segment)/(:num)/edit', 'ExtortionCatalogs::edit/$1/$2', [
+    'as'     => 'extortion-catalogs.edit',
+    'filter' => 'permission:extortion_catalogs.edit',
+]);
+$routes->post('extortion-catalogs/(:segment)/(:num)', 'ExtortionCatalogs::update/$1/$2', [
+    'as'     => 'extortion-catalogs.update',
+    'filter' => ['csrf', 'permission:extortion_catalogs.edit'],
+]);
+$routes->post('extortion-catalogs/(:segment)/(:num)/delete', 'ExtortionCatalogs::delete/$1/$2', [
+    'as'     => 'extortion-catalogs.delete',
+    'filter' => ['csrf', 'permission:extortion_catalogs.delete'],
+]);
+
+// Oficiales (personas de una corporación, con cargo)
+$routes->get('officers', 'Officers::index', ['as' => 'officers', 'filter' => 'permission:officers.view']);
+$routes->get('officers/new', 'Officers::new', ['as' => 'officers.new', 'filter' => 'permission:officers.create']);
+$routes->post('officers', 'Officers::create', ['as' => 'officers.create', 'filter' => ['csrf', 'permission:officers.create']]);
+$routes->get('officers/(:num)/edit', 'Officers::edit/$1', ['as' => 'officers.edit', 'filter' => 'permission:officers.edit']);
+$routes->post('officers/(:num)', 'Officers::update/$1', ['as' => 'officers.update', 'filter' => ['csrf', 'permission:officers.edit']]);
+$routes->post('officers/(:num)/delete', 'Officers::delete/$1', ['as' => 'officers.delete', 'filter' => ['csrf', 'permission:officers.delete']]);
+
+// Unidades (pertenecen a una corporación)
+$routes->get('units', 'Units::index', ['as' => 'units', 'filter' => 'permission:units.view']);
+$routes->get('units/new', 'Units::new', ['as' => 'units.new', 'filter' => 'permission:units.create']);
+$routes->post('units', 'Units::create', ['as' => 'units.create', 'filter' => ['csrf', 'permission:units.create']]);
+$routes->get('units/(:num)/edit', 'Units::edit/$1', ['as' => 'units.edit', 'filter' => 'permission:units.edit']);
+$routes->post('units/(:num)', 'Units::update/$1', ['as' => 'units.update', 'filter' => ['csrf', 'permission:units.edit']]);
+$routes->post('units/(:num)/delete', 'Units::delete/$1', ['as' => 'units.delete', 'filter' => ['csrf', 'permission:units.delete']]);
+
+// Vehículos del incidente
+$routes->post('incidents/(:num)/vehiculos', 'Vehicles::add/$1', [
+    'as'     => 'incidents.vehicles.add',
+    'filter' => ['csrf', 'permission:incidents.edit'],
+]);
+$routes->get('incidents/(:num)/vehiculos', 'Vehicles::list/$1', [
+    'as'     => 'incidents.vehicles.list',
+    'filter' => 'permission:incidents.view',
+]);
+
+// Detenidos del incidente
+$routes->post('incidents/(:num)/detenidos', 'Detainees::add/$1', [
+    'as'     => 'incidents.detainees.add',
+    'filter' => ['csrf', 'permission:incidents.edit'],
+]);
+$routes->get('incidents/(:num)/detenidos', 'Detainees::list/$1', [
+    'as'     => 'incidents.detainees.list',
+    'filter' => 'permission:incidents.view',
+]);
+
+// Heridos del incidente
+$routes->post('incidents/(:num)/heridos', 'Injured::add/$1', [
+    'as'     => 'incidents.injured.add',
+    'filter' => ['csrf', 'permission:incidents.edit'],
+]);
+$routes->get('incidents/(:num)/heridos', 'Injured::list/$1', [
+    'as'     => 'incidents.injured.list',
+    'filter' => 'permission:incidents.view',
+]);
+
+// Extorsiones del incidente
+$routes->post('incidents/(:num)/extorsiones', 'Extortions::add/$1', [
+    'as'     => 'incidents.extortions.add',
+    'filter' => ['csrf', 'permission:incidents.edit'],
+]);
+$routes->get('incidents/(:num)/extorsiones', 'Extortions::list/$1', [
+    'as'     => 'incidents.extortions.list',
+    'filter' => 'permission:incidents.view',
+]);
+
+$routes->post('incidents/(:num)/ligados', 'Incidents::linkIncident/$1', [
+    'as'     => 'incidents.links.add',
+    'filter' => ['csrf', 'permission:incidents.edit'],
+]);
+$routes->get('incidents/(:num)/ligados', 'Incidents::linkedIncidents/$1', [
+    'as'     => 'incidents.links.list',
+    'filter' => 'permission:incidents.view',
+]);
+
+$routes->post('incidents/(:num)/adjuntos', 'Incidents::addAttachment/$1', [
+    'as'     => 'incidents.attachments.add',
+    'filter' => ['csrf', 'permission:incidents.edit'],
+]);
+$routes->get('incidents/(:num)/adjuntos', 'Incidents::listAttachments/$1', [
+    'as'     => 'incidents.attachments.list',
+    'filter' => 'permission:incidents.view',
+]);
+$routes->get('incidents/(:num)/adjuntos/(:num)', 'Incidents::downloadAttachment/$1/$2', [
+    'as'     => 'incidents.attachments.download',
+    'filter' => 'permission:incidents.view',
+]);
+$routes->post('incidents/(:num)/desaparecidos', 'Incidents::addMissingPerson/$1', [
+    'as'     => 'incidents.missing.add',
+    'filter' => ['csrf', 'permission:incidents.edit'],
+]);
+$routes->get('incidents/(:num)/desaparecidos', 'Incidents::missingPersons/$1', [
+    'as'     => 'incidents.missing.list',
+    'filter' => 'permission:incidents.view',
+]);
+$routes->post('incidents/(:num)/notas', 'Incidents::addNote/$1', [
+    'as'     => 'incidents.notes',
+    'filter' => ['csrf', 'permission:incidents.edit'],
+]);
+$routes->post('incidents/(:num)/cancelar', 'Incidents::cancel/$1', [
+    'as'     => 'incidents.cancel',
+    'filter' => ['csrf', 'permission:incidents.cancel'],
+]);
+$routes->get('incidents/buscar', 'Incidents::search', [
+    'as'     => 'incidents.search',
+    'filter' => 'permission:incidents.view',
+]);
+$routes->get('incidents/board', 'Incidents::board', [
+    'as'     => 'incidents.board',
+    'filter' => 'permission:incidents.view',
+]);
+$routes->get('incidents/capturing', 'Incidents::capturing', [
+    'as'     => 'incidents.capturing',
+    'filter' => 'permission:incidents.edit',
+]);
+$routes->get('incidents/(:num)/tab', 'Incidents::tab/$1', [
+    'as'     => 'incidents.tab',
+    'filter' => 'permission:incidents.view',
+]);
+$routes->post('incidents/(:num)', 'Incidents::update/$1', [
+    'as'     => 'incidents.update',
+    'filter' => ['csrf', 'permission:incidents.edit'],
+]);
+$routes->get('incidents/(:num)', 'Incidents::show/$1', [
+    'as'     => 'incidents.show',
+    'filter' => 'permission:incidents.view',
+]);
+$routes->get('incidents/options/types', 'Incidents::optionsTypes', [
+    'as'     => 'incidents.options.types',
+    'filter' => 'permission:incidents.create',
+]);
+$routes->get('incidents/options/subtypes', 'Incidents::optionsSubtypes', [
+    'as'     => 'incidents.options.subtypes',
+    'filter' => 'permission:incidents.create',
+]);
+
+// Modos de recepción
+$routes->get('reception-modes', 'ReceptionModes::index', [
+    'as'     => 'reception-modes',
+    'filter' => 'permission:reception_modes.view',
+]);
+$routes->get('reception-modes/data', 'ReceptionModes::data', [
+    'as'     => 'reception-modes.data',
+    'filter' => 'permission:reception_modes.view',
+]);
+$routes->get('reception-modes/new', 'ReceptionModes::new', [
+    'as'     => 'reception-modes.new',
+    'filter' => 'permission:reception_modes.create',
+]);
+$routes->post('reception-modes', 'ReceptionModes::create', [
+    'as'     => 'reception-modes.create',
+    'filter' => ['csrf', 'permission:reception_modes.create'],
+]);
+$routes->get('reception-modes/(:num)/edit', 'ReceptionModes::edit/$1', [
+    'as'     => 'reception-modes.edit',
+    'filter' => 'permission:reception_modes.edit',
+]);
+$routes->post('reception-modes/(:num)', 'ReceptionModes::update/$1', [
+    'as'     => 'reception-modes.update',
+    'filter' => ['csrf', 'permission:reception_modes.edit'],
+]);
+$routes->post('reception-modes/(:num)/delete', 'ReceptionModes::delete/$1', [
+    'as'     => 'reception-modes.delete',
+    'filter' => ['csrf', 'permission:reception_modes.delete'],
 ]);
 
 // Corporaciones

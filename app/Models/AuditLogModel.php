@@ -29,6 +29,7 @@ class AuditLogModel extends Model
         'new_values',
         'ip_address',
         'user_agent',
+        'region_code',
     ];
 
     // JSON columns are encoded on write and decoded to arrays on read.

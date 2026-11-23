@@ -35,12 +35,15 @@ final class UserAdminService
      *
      * @throws InvalidArgumentException|RuntimeException
      */
-    public function create(string $username, string $password): int
+    public function create(string $username, string $password, ?int $emergencyServiceId = null): int
     {
         $username = trim($username);
 
         $this->assertUsername($username, null);
         $this->assertPassword($password);
+        $this->assertServiceExists($emergencyServiceId);
+        // El rol por defecto es Operador: el usuario nuevo necesita servicio desde el principio.
+        $this->rbac->assertServiceForRoles([config('AuthGroups')->defaultGroup], $emergencyServiceId);
 
         $user = new User([
             'username' => $username,
@@ -50,6 +53,8 @@ final class UserAdminService
 
         $this->users->save($user);
         $id = (int) $this->users->getInsertID();
+
+        $this->db->table('users')->where('id', $id)->update(['emergency_service_id' => $emergencyServiceId]);
 
         $entity = $this->findActive($id);
         $entity->activate();
@@ -64,7 +69,7 @@ final class UserAdminService
     /**
      * @throws InvalidArgumentException|RuntimeException
      */
-    public function update(int $id, string $username, ?string $password, bool $active, int $actorId): void
+    public function update(int $id, string $username, ?string $password, bool $active, int $actorId, ?int $emergencyServiceId = null): void
     {
         $this->findActive($id);
         $before = $this->snapshot($id);
@@ -75,6 +80,8 @@ final class UserAdminService
 
         $username = trim($username);
         $this->assertUsername($username, $id);
+        $this->assertServiceExists($emergencyServiceId);
+        $this->rbac->assertServiceForRoles($this->rbac->userRoles($id), $emergencyServiceId);
 
         $changePassword = $password !== null && $password !== '';
 
@@ -91,8 +98,9 @@ final class UserAdminService
         }
 
         $this->db->table('users')->where('id', $id)->update([
-            'username'   => $username,
-            'updated_at' => date('Y-m-d H:i:s'),
+            'username'             => $username,
+            'emergency_service_id' => $emergencyServiceId,
+            'updated_at'           => date('Y-m-d H:i:s'),
         ]);
 
         $this->db->table('auth_identities')
@@ -154,10 +162,21 @@ final class UserAdminService
         $row = $this->db->table('users')->where('id', $id)->get()->getRowArray() ?? [];
 
         return [
-            'username' => $row['username'] ?? null,
-            'active'   => (bool) ($row['active'] ?? false),
-            'roles'    => $this->rbac->userRoles($id),
+            'username'             => $row['username'] ?? null,
+            'active'               => (bool) ($row['active'] ?? false),
+            'emergency_service_id' => $row['emergency_service_id'] ?? null,
+            'roles'                => $this->rbac->userRoles($id),
         ];
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     */
+    private function assertServiceExists(?int $emergencyServiceId): void
+    {
+        if ($emergencyServiceId !== null && $this->db->table('emergency_services')->where('id', $emergencyServiceId)->countAllResults() === 0) {
+            throw new InvalidArgumentException('El servicio de emergencia no existe.');
+        }
     }
 
     /**

@@ -43,12 +43,12 @@
                         <td class="text-center"><?= $role['members'] ?></td>
                         <td>
                             <div class="btn-list flex-nowrap">
-                                <a href="<?= url_to('roles.edit', $role['id']) ?>" class="btn btn-sm btn-outline-primary">Editar</a>
+                                <a href="<?= url_to('roles.edit', $role['id']) ?>" class="btn btn-sm btn-primary">Editar</a>
                                 <?php if (! $role['is_system']) : ?>
                                     <form action="<?= url_to('roles.delete', $role['id']) ?>" method="post"
                                           onsubmit="return confirm('¿Eliminar el rol <?= esc($role['title'], 'js') ?>? Los usuarios con este rol lo perderán.');">
                                         <?= csrf_field() ?>
-                                        <button type="submit" class="btn btn-sm btn-outline-danger">Eliminar</button>
+                                        <button type="submit" class="btn btn-sm btn-danger">Eliminar</button>
                                     </form>
                                 <?php endif ?>
                             </div>

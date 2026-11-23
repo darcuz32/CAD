@@ -56,6 +56,15 @@ class SeedSystemRoles extends Migration
         'corporations.create' => 'Añadir corporaciones',
         'corporations.edit'   => 'Editar corporaciones',
         'corporations.delete' => 'Eliminar corporaciones',
+        'reception_modes.view'   => 'Ver modos de recepción',
+        'reception_modes.create' => 'Añadir modos de recepción',
+        'reception_modes.edit'   => 'Editar modos de recepción',
+        'reception_modes.delete' => 'Eliminar modos de recepción',
+
+        'incidents.view'   => 'Ver incidentes',
+        'incidents.create' => 'Crear incidentes',
+        'incidents.edit'   => 'Completar y editar incidentes',
+        'incidents.cancel' => 'Cancelar folios de incidentes',
     ];
 
     /**
@@ -79,12 +88,14 @@ class SeedSystemRoles extends Migration
                 'incident_types.view', 'incident_types.create', 'incident_types.edit', 'incident_types.delete',
                 'incident_subtypes.view', 'incident_subtypes.create', 'incident_subtypes.edit', 'incident_subtypes.delete',
                 'corporations.view', 'corporations.create', 'corporations.edit', 'corporations.delete',
+                'reception_modes.view', 'reception_modes.create', 'reception_modes.edit', 'reception_modes.delete',
+                'incidents.view', 'incidents.create', 'incidents.edit', 'incidents.cancel',
             ],
         ],
         'operador' => [
             'title'       => 'Operador',
             'description' => 'Puede ver la página de inicio.',
-            'permissions' => ['home.view'],
+            'permissions' => ['home.view', 'incidents.view', 'incidents.create', 'incidents.edit', 'incidents.cancel'],
         ],
     ];
 

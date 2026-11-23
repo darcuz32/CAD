@@ -6,7 +6,6 @@ use App\Libraries\DataTableServer;
 use App\Models\UserModel;
 use CodeIgniter\Exceptions\PageNotFoundException;
 use CodeIgniter\HTTP\ResponseInterface;
-use CodeIgniter\I18n\Time;
 use InvalidArgumentException;
 use RuntimeException;
 
@@ -59,7 +58,8 @@ class Users extends BaseController
             searchable: ['username'],
         );
 
-        $format = static fn (?string $date): ?string => $date === null ? null : Time::parse($date)->format('Y-m-d H:i');
+        // Fechas guardadas en UTC, mostradas en la zona horaria de la región.
+        $format = static fn (?string $date): ?string => region_datetime($date, 'd/m/Y H:i');
 
         return $this->response->setJSON($table->process($this->request, static function (array $row) use ($format): array {
             $roles = array_map('trim', explode(',', (string) $row['group_names']));
@@ -82,8 +82,10 @@ class Users extends BaseController
     public function new(): string
     {
         return view('users/form', [
-            'user'   => null,
-            'action' => url_to('users.create'),
+            'user'      => null,
+            'action'    => url_to('users.create'),
+            'services'  => $this->services(),
+            'serviceId' => null,
         ]);
     }
 
@@ -93,6 +95,7 @@ class Users extends BaseController
             service('userAdmin')->create(
                 (string) $this->request->getPost('username'),
                 (string) $this->request->getPost('password'),
+                $this->serviceIdFromPost(),
             );
         } catch (InvalidArgumentException | RuntimeException $e) {
             return redirect()->back()->withInput()->with('error', $e->getMessage());
@@ -113,8 +116,10 @@ class Users extends BaseController
         }
 
         return view('users/form', [
-            'user'   => $user,
-            'action' => url_to('users.update', $id),
+            'user'      => $user,
+            'action'    => url_to('users.update', $id),
+            'services'  => $this->services(),
+            'serviceId' => $this->userServiceId($id),
         ]);
     }
 
@@ -127,6 +132,7 @@ class Users extends BaseController
                 $this->request->getPost('password') !== null ? (string) $this->request->getPost('password') : null,
                 $this->request->getPost('active') !== null,
                 (int) auth()->id(),
+                $this->serviceIdFromPost(),
             );
         } catch (InvalidArgumentException | RuntimeException $e) {
             return redirect()->back()->withInput()->with('error', $e->getMessage());
@@ -194,5 +200,30 @@ class Users extends BaseController
     private function findUser(int $id): \App\Entities\User
     {
         return model(UserModel::class)->find($id) ?? throw PageNotFoundException::forPageNotFound();
+    }
+
+    /**
+     * Servicio de emergencia elegido en el formulario; vacío = sin servicio.
+     */
+    private function serviceIdFromPost(): ?int
+    {
+        $id = (int) $this->request->getPost('emergency_service_id');
+
+        return $id > 0 ? $id : null;
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function services(): array
+    {
+        return model(\App\Models\EmergencyServiceModel::class)->orderBy('name', 'ASC')->findAll();
+    }
+
+    private function userServiceId(int $id): ?int
+    {
+        $value = db_connect()->table('users')->select('emergency_service_id')->where('id', $id)->get()->getRow('emergency_service_id');
+
+        return $value === null ? null : (int) $value;
     }
 }

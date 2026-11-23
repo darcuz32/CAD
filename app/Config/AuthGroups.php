@@ -71,6 +71,41 @@ class AuthGroups extends ShieldAuthGroups
         'corporations.create' => 'Añadir corporaciones',
         'corporations.edit'   => 'Editar corporaciones',
         'corporations.delete' => 'Eliminar corporaciones',
+
+        'emergency_services.view'   => 'Ver servicios de emergencia',
+        'emergency_services.create' => 'Añadir servicios de emergencia',
+        'emergency_services.edit'   => 'Editar servicios de emergencia',
+        'emergency_services.delete' => 'Eliminar servicios de emergencia',
+
+        'officers.view'   => 'Ver oficiales',
+        'officers.create' => 'Añadir oficiales',
+        'officers.edit'   => 'Editar oficiales',
+        'officers.delete' => 'Eliminar oficiales',
+
+        'units.view'   => 'Ver unidades',
+        'units.create' => 'Añadir unidades',
+        'units.edit'   => 'Editar unidades',
+        'units.delete' => 'Eliminar unidades',
+
+        'extortion_catalogs.view'   => 'Ver catálogos de extorsión',
+        'extortion_catalogs.create' => 'Añadir registros a catálogos de extorsión',
+        'extortion_catalogs.edit'   => 'Editar registros de catálogos de extorsión',
+        'extortion_catalogs.delete' => 'Eliminar registros de catálogos de extorsión',
+
+        'attention_matrix.view'   => 'Ver matriz de atención',
+        'attention_matrix.create' => 'Añadir matriz de atención',
+        'attention_matrix.edit'   => 'Editar matriz de atención',
+        'attention_matrix.delete' => 'Eliminar matriz de atención',
+
+        'reception_modes.view'   => 'Ver modos de recepción',
+        'reception_modes.create' => 'Añadir modos de recepción',
+        'reception_modes.edit'   => 'Editar modos de recepción',
+        'reception_modes.delete' => 'Eliminar modos de recepción',
+
+        'incidents.view'   => 'Ver incidentes',
+        'incidents.create' => 'Crear incidentes',
+        'incidents.edit'   => 'Completar y editar incidentes',
+        'incidents.cancel' => 'Cancelar folios de incidentes',
     ];
 
     /**

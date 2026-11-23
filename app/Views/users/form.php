@@ -37,6 +37,20 @@ $activeChecked = $hasOld ? old('active') !== null : (bool) ($user?->isActivated(
                 <div class="form-hint">Mínimo 8 caracteres.</div>
             </div>
 
+            <div class="mb-3">
+                <label class="form-label" for="emergency_service_id">Servicio de emergencia</label>
+                <select class="form-select" id="emergency_service_id" name="emergency_service_id">
+                    <option value="">Sin servicio</option>
+                    <?php foreach ($services as $service) : ?>
+                        <option value="<?= (int) $service['id'] ?>"
+                            <?= (string) old('emergency_service_id', (string) ($serviceId ?? '')) === (string) $service['id'] ? 'selected' : '' ?>>
+                            <?= esc($service['phone']) ?> · <?= esc($service['name']) ?>
+                        </option>
+                    <?php endforeach ?>
+                </select>
+                <div class="form-hint">Obligatorio para el rol Operador. Los incidentes que cree el usuario serán de este servicio.</div>
+            </div>
+
             <?php if ($user) : ?>
                 <label class="form-check mb-3">
                     <input class="form-check-input" type="checkbox" name="active" value="1" <?= $activeChecked ? 'checked' : '' ?>>

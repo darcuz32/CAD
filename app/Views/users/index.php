@@ -95,14 +95,14 @@
 
                         let html = '';
                         if (canEdit) {
-                            html += `<a href="${usersUrl}/${id}/edit" class="btn btn-sm btn-outline-primary me-1">Editar</a>`;
+                            html += `<a href="${usersUrl}/${id}/edit" class="btn btn-sm btn-primary me-1">Editar</a>`;
                         }
                         if (canAssign) {
-                            html += `<a href="${usersUrl}/${id}/access" class="btn btn-sm btn-outline-secondary me-1">Accesos</a>`;
+                            html += `<a href="${usersUrl}/${id}/access" class="btn btn-sm btn-secondary me-1">Accesos</a>`;
                         }
                         // The superadmin user and your own account cannot be deleted (the server checks it too).
                         if (canDelete && !row.is_superadmin && id !== currentUserId) {
-                            html += '<button type="button" class="btn btn-sm btn-outline-danger js-delete">Eliminar</button>';
+                            html += '<button type="button" class="btn btn-sm btn-danger js-delete">Eliminar</button>';
                         }
                         return html;
                     },

@@ -7,7 +7,6 @@ use App\Models\IncidentSubtypeModel;
 use App\Models\IncidentTypeModel;
 use CodeIgniter\Exceptions\PageNotFoundException;
 use CodeIgniter\HTTP\ResponseInterface;
-use CodeIgniter\I18n\Time;
 
 class IncidentSubtypes extends BaseController
 {
@@ -54,7 +53,8 @@ class IncidentSubtypes extends BaseController
             searchable: ['code', 'name'],
         );
 
-        $format = static fn (?string $date): ?string => $date === null ? null : Time::parse($date)->format('Y-m-d H:i');
+        // Fechas guardadas en UTC, mostradas en la zona horaria de la región.
+        $format = static fn (?string $date): ?string => region_datetime($date, 'd/m/Y H:i');
 
         return $this->response->setJSON($table->process($this->request, static fn (array $row): array => [
             'id'         => (int) $row['id'],

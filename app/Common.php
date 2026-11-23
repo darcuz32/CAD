@@ -25,3 +25,33 @@ if (! function_exists('audit')) {
         return service('audit');
     }
 }
+
+if (! function_exists('region_datetime')) {
+    /**
+     * Muestra una fecha guardada en UTC con la zona horaria de la región.
+     *
+     * region_datetime($incident->created_at, 'd/m/Y H:i');
+     */
+    function region_datetime(?string $utc, string $format = 'd/m/Y H:i'): ?string
+    {
+        if ($utc === null || $utc === '') {
+            return null;
+        }
+
+        return (new DateTimeImmutable($utc, new DateTimeZone('UTC')))
+            ->setTimezone(config('Region')->timeZone())
+            ->format($format);
+    }
+}
+
+if (! function_exists('region_to_utc')) {
+    /**
+     * Convierte una fecha y hora escritas en la zona de la región (Y-m-d H:i:s) a UTC, para guardarlas.
+     */
+    function region_to_utc(string $local): string
+    {
+        return (new DateTimeImmutable($local, config('Region')->timeZone()))
+            ->setTimezone(new DateTimeZone('UTC'))
+            ->format('Y-m-d H:i:s');
+    }
+}

@@ -5,6 +5,7 @@ namespace Config;
 use App\Models\AuditLogModel;
 use App\Models\UserModel;
 use App\Services\AuditService;
+use App\Services\IncidentService;
 use App\Services\RbacService;
 use App\Services\UserAdminService;
 use CodeIgniter\Config\BaseService;
@@ -61,6 +62,18 @@ class Services extends BaseService
         }
 
         return new RbacService(db_connect());
+    }
+
+    /**
+     * Alta de incidentes y generación de folios (see App\Services\IncidentService).
+     */
+    public static function incidentService(bool $getShared = true): IncidentService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('incidentService');
+        }
+
+        return new IncidentService(db_connect());
     }
 
     /**

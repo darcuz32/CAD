@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta http-equiv="X-UA-Compatible" content="ie=edge">
 
-    <title><?= $this->renderSection('title') ?></title>
+    <title><?= $this->renderSection('title') ?> · <?= esc(config('Region')->name) ?></title>
 
     <link rel="icon" href="<?= base_url('favicon.ico') ?>">
     <link href="<?= base_url('assets/tabler/css/tabler.min.css') ?>" rel="stylesheet">

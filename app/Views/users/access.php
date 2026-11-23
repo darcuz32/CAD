@@ -6,7 +6,7 @@
 <?= $this->section('pageTitle') ?><?= esc($user->username) ?><?= $this->endSection() ?>
 
 <?= $this->section('pageActions') ?>
-<a href="<?= url_to('users') ?>" class="btn btn-outline-secondary">Volver a usuarios</a>
+<a href="<?= url_to('users') ?>" class="btn btn-secondary">Volver a usuarios</a>
 <?= $this->endSection() ?>
 
 <?= $this->section('content') ?>

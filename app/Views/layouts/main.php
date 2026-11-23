@@ -15,6 +15,7 @@ $title     = trim($this->renderSection('title', true));
 $pageTitle = trim($this->renderSection('pageTitle', true));
 $pretitle  = trim($this->renderSection('pagePretitle', true));
 $actions   = trim($this->renderSection('pageActions', true));
+$fluid     = trim($this->renderSection('fluid', true)) !== '';
 ?>
 <!doctype html>
 <!-- navbar-position="combined": Tabler 1.7 hides the sidebar when a top header is also present unless this is set -->
@@ -24,7 +25,7 @@ $actions   = trim($this->renderSection('pageActions', true));
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta http-equiv="X-UA-Compatible" content="ie=edge">
 
-    <title><?= $title !== '' ? $title . ' · ' : '' ?>CAD</title>
+    <title><?= $title !== '' ? esc($title) . ' · ' : '' ?><?= esc(config('Region')->name) ?></title>
 
     <link rel="icon" href="<?= base_url('favicon.ico') ?>">
     <link href="<?= base_url('assets/tabler/css/tabler.min.css') ?>" rel="stylesheet">
@@ -51,20 +52,22 @@ $actions   = trim($this->renderSection('pageActions', true));
     <script src="<?= base_url('assets/tabler/js/tabler-theme.min.js') ?>"></script>
 
     <div class="page">
-        <?= $this->include('layouts/partials/sidebar') ?>
+        <?php if (\App\Libraries\SidebarMenu::showSidebar()) : ?>
+            <?= $this->include('layouts/partials/sidebar') ?>
+        <?php endif ?>
 
         <?= $this->include('layouts/partials/header') ?>
 
         <div class="page-wrapper">
-            <?php if ($pageTitle !== '' || $title !== '') : ?>
+            <?php if ($pageTitle !== '' || $title !== '' || $actions !== '') : ?>
                 <div class="page-header d-print-none">
-                    <div class="container-xl">
+                    <div class="<?= $fluid ? 'container-fluid' : 'container-xl' ?>">
                         <div class="row g-2 align-items-center">
                             <div class="col">
                                 <?php if ($pretitle !== '') : ?>
                                     <div class="page-pretitle"><?= $pretitle ?></div>
                                 <?php endif ?>
-                                <h2 class="page-title"><?= $pageTitle !== '' ? $pageTitle : $title ?></h2>
+                                <?php if ($pageTitle !== '' || $title !== '') : ?><h2 class="page-title"><?= $pageTitle !== '' ? $pageTitle : $title ?></h2><?php endif ?>
                             </div>
                             <?php if ($actions !== '') : ?>
                                 <div class="col-auto ms-auto d-print-none">
@@ -77,7 +80,7 @@ $actions   = trim($this->renderSection('pageActions', true));
             <?php endif ?>
 
             <div class="page-body">
-                <div class="container-xl">
+                <div class="<?= $fluid ? 'container-fluid' : 'container-xl' ?>">
                     <?= $this->renderSection('content') ?>
                 </div>
             </div>

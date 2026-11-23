@@ -179,6 +179,23 @@ final class RbacService
         service('audit')->updated('roles', $id, $before, $this->roleSnapshot($id));
     }
 
+    /** Rol que exige que el usuario tenga un servicio de emergencia asignado. */
+    public const OPERATOR_ROLE = 'operador';
+
+    /**
+     * Un usuario con el rol Operador debe tener un servicio de emergencia asignado.
+     *
+     * @param list<string> $roleNames
+     *
+     * @throws InvalidArgumentException
+     */
+    public function assertServiceForRoles(array $roleNames, ?int $emergencyServiceId): void
+    {
+        if (in_array(self::OPERATOR_ROLE, $roleNames, true) && $emergencyServiceId === null) {
+            throw new InvalidArgumentException('El rol Operador requiere un servicio de emergencia. Asígnalo al usuario antes.');
+        }
+    }
+
     /**
      * Deletes a custom role. Users who had it simply lose it. System roles cannot be deleted.
      *
@@ -272,6 +289,10 @@ final class RbacService
                 throw new InvalidArgumentException("Rol desconocido: {$name}");
             }
         }
+
+        // El rol Operador exige un servicio de emergencia asignado al usuario.
+        $currentService = $this->db->table('users')->select('emergency_service_id')->where('id', $userId)->get()->getRow('emergency_service_id');
+        $this->assertServiceForRoles($roleNames, $currentService === null ? null : (int) $currentService);
 
         // Only one active user may be superadmin.
         if (in_array('superadmin', $roleNames, true)) {
