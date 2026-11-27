@@ -3,7 +3,6 @@
 namespace App\Controllers;
 
 use App\Libraries\DataTableServer;
-use App\Models\IncidentSubtypeModel;
 use App\Models\IncidentTypeModel;
 use CodeIgniter\Exceptions\PageNotFoundException;
 use CodeIgniter\HTTP\ResponseInterface;
@@ -29,11 +28,8 @@ class IncidentTypes extends BaseController
      */
     public function data(): ResponseInterface
     {
-        $builder = db_connect()->table('incident_types')
-            ->select('id, code, name, created_at', false);
-
         $table = new DataTableServer(
-            $builder,
+            model(IncidentTypeModel::class)->dataTableQuery(),
             columns: [
                 'id'         => 'id',
                 'code'       => 'code',
@@ -62,15 +58,9 @@ class IncidentTypes extends BaseController
     {
         $q = trim((string) $this->request->getGet('q'));
 
-        $builder = model(IncidentTypeModel::class)->select('id, code, name')->orderBy('code', 'ASC');
-
-        if ($q !== '') {
-            $builder->groupStart()->like('code', $q)->orLike('name', $q)->groupEnd();
-        }
-
         $items = array_map(
             static fn (array $row): array => ['value' => (string) $row['id'], 'text' => $row['code'] . ' · ' . $row['name']],
-            $builder->findAll(20),
+            model(IncidentTypeModel::class)->searchOptions($q),
         );
 
         return $this->response->setJSON($items);
@@ -133,7 +123,7 @@ class IncidentTypes extends BaseController
     {
         $before = $this->findType($id);
 
-        $subtypes = model(IncidentSubtypeModel::class)->where('incident_type_id', $id)->countAllResults();
+        $subtypes = model(IncidentTypeModel::class)->subtypeCount($id);
 
         if ($subtypes > 0) {
             return redirect()->to(url_to('incident-types'))
@@ -173,13 +163,7 @@ class IncidentTypes extends BaseController
             return 'El nombre es obligatorio (máximo 100 caracteres).';
         }
 
-        $query = model(IncidentTypeModel::class)->where('code', $input['code']);
-
-        if ($ignoreId !== null) {
-            $query->where('id !=', $ignoreId);
-        }
-
-        if ($query->countAllResults() > 0) {
+        if (model(IncidentTypeModel::class)->codeTaken($input['code'], $ignoreId)) {
             return 'Ya existe un tipo de incidente con ese código.';
         }
 

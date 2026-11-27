@@ -61,7 +61,7 @@ class Services extends BaseService
             return static::getSharedInstance('rbac');
         }
 
-        return new RbacService(db_connect());
+        return new RbacService();
     }
 
     /**
@@ -73,7 +73,7 @@ class Services extends BaseService
             return static::getSharedInstance('incidentService');
         }
 
-        return new IncidentService(db_connect());
+        return new IncidentService();
     }
 
     /**
@@ -85,6 +85,6 @@ class Services extends BaseService
             return static::getSharedInstance('userAdmin');
         }
 
-        return new UserAdminService(model(UserModel::class), service('rbac'), db_connect());
+        return new UserAdminService(model(UserModel::class), service('rbac'));
     }
 }

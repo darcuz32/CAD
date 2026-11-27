@@ -30,6 +30,13 @@ final class ExtortionCatalogs
         'occupations'      => ['table' => 'occupations', 'title' => 'Ocupaciones', 'column' => 'occupation_id'],
         'countries'        => ['table' => 'countries', 'title' => 'Países', 'column' => 'origin_country_id'],
         'marital-statuses' => ['table' => 'marital_statuses', 'title' => 'Estados civiles', 'column' => 'marital_status_id'],
+        // Corporación del incidente
+        'incident-services' => ['table' => 'incident_services', 'title' => 'Servicios', 'column' => 'service_id'],
+        'zones'             => ['table' => 'zones', 'title' => 'Zonas', 'column' => 'zone_id'],
+        'subzones'          => ['table' => 'subzones', 'title' => 'Subzonas', 'column' => 'subzone_id'],
+        'zc-codes'          => ['table' => 'zc_codes', 'title' => 'ZC', 'column' => 'zc_id'],
+        'cancel-reasons'    => ['table' => 'cancel_reasons', 'title' => 'Motivos de cancelación', 'column' => 'cancel_reason_id'],
+        'close-reasons'     => ['table' => 'close_reasons', 'title' => 'Motivos de cierre', 'column' => 'close_reason_id'],
     ];
 
     /**

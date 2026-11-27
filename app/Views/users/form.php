@@ -51,6 +51,20 @@ $activeChecked = $hasOld ? old('active') !== null : (bool) ($user?->isActivated(
                 <div class="form-hint">Obligatorio para el rol Operador. Los incidentes que cree el usuario serán de este servicio.</div>
             </div>
 
+            <div class="mb-3">
+                <label class="form-label" for="corporation_id">Corporación</label>
+                <select class="form-select" id="corporation_id" name="corporation_id">
+                    <option value="">Sin corporación</option>
+                    <?php foreach ($corporations as $corporation) : ?>
+                        <option value="<?= (int) $corporation['id'] ?>"
+                            <?= (string) old('corporation_id', (string) ($corporationId ?? '')) === (string) $corporation['id'] ? 'selected' : '' ?>>
+                            <?= esc($corporation['code']) ?> · <?= esc($corporation['name']) ?>
+                        </option>
+                    <?php endforeach ?>
+                </select>
+                <div class="form-hint">Obligatoria para el rol Despachador: el despachador ve solo los despachos de su corporación.</div>
+            </div>
+
             <?php if ($user) : ?>
                 <label class="form-check mb-3">
                     <input class="form-check-input" type="checkbox" name="active" value="1" <?= $activeChecked ? 'checked' : '' ?>>

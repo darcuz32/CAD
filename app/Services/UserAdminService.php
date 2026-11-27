@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Models\AuthIdentityModel;
+use App\Models\CorporationModel;
+use App\Models\EmergencyServiceModel;
 use App\Models\UserModel;
-use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Shield\Entities\User;
 use InvalidArgumentException;
 use RuntimeException;
@@ -26,7 +28,6 @@ final class UserAdminService
     public function __construct(
         private readonly UserModel $users,
         private readonly RbacService $rbac,
-        private readonly BaseConnection $db,
     ) {
     }
 
@@ -35,13 +36,14 @@ final class UserAdminService
      *
      * @throws InvalidArgumentException|RuntimeException
      */
-    public function create(string $username, string $password, ?int $emergencyServiceId = null): int
+    public function create(string $username, string $password, ?int $emergencyServiceId = null, ?int $corporationId = null): int
     {
         $username = trim($username);
 
         $this->assertUsername($username, null);
         $this->assertPassword($password);
         $this->assertServiceExists($emergencyServiceId);
+        $this->assertCorporationExists($corporationId);
         // El rol por defecto es Operador: el usuario nuevo necesita servicio desde el principio.
         $this->rbac->assertServiceForRoles([config('AuthGroups')->defaultGroup], $emergencyServiceId);
 
@@ -54,7 +56,7 @@ final class UserAdminService
         $this->users->save($user);
         $id = (int) $this->users->getInsertID();
 
-        $this->db->table('users')->where('id', $id)->update(['emergency_service_id' => $emergencyServiceId]);
+        $this->users->setAssignments($id, $emergencyServiceId, $corporationId);
 
         $entity = $this->findActive($id);
         $entity->activate();
@@ -69,7 +71,7 @@ final class UserAdminService
     /**
      * @throws InvalidArgumentException|RuntimeException
      */
-    public function update(int $id, string $username, ?string $password, bool $active, int $actorId, ?int $emergencyServiceId = null): void
+    public function update(int $id, string $username, ?string $password, bool $active, int $actorId, ?int $emergencyServiceId = null, ?int $corporationId = null): void
     {
         $this->findActive($id);
         $before = $this->snapshot($id);
@@ -82,6 +84,8 @@ final class UserAdminService
         $this->assertUsername($username, $id);
         $this->assertServiceExists($emergencyServiceId);
         $this->rbac->assertServiceForRoles($this->rbac->userRoles($id), $emergencyServiceId);
+        $this->assertCorporationExists($corporationId);
+        $this->rbac->assertCorporationForRoles($this->rbac->userRoles($id), $corporationId);
 
         $changePassword = $password !== null && $password !== '';
 
@@ -97,16 +101,14 @@ final class UserAdminService
             $this->assertNotLastManager($id);
         }
 
-        $this->db->table('users')->where('id', $id)->update([
+        $this->users->updateProfile($id, [
             'username'             => $username,
             'emergency_service_id' => $emergencyServiceId,
+            'corporation_id'       => $corporationId,
             'updated_at'           => date('Y-m-d H:i:s'),
         ]);
 
-        $this->db->table('auth_identities')
-            ->where('user_id', $id)
-            ->where('type', 'email_password')
-            ->update(['secret' => $username]);
+        model(AuthIdentityModel::class)->setEmailSecret($id, $username);
 
         $entity = $this->findActive($id);
 
@@ -159,7 +161,7 @@ final class UserAdminService
      */
     private function snapshot(int $id): array
     {
-        $row = $this->db->table('users')->where('id', $id)->get()->getRowArray() ?? [];
+        $row = $this->users->rowArray($id);
 
         return [
             'username'             => $row['username'] ?? null,
@@ -174,7 +176,7 @@ final class UserAdminService
      */
     private function assertServiceExists(?int $emergencyServiceId): void
     {
-        if ($emergencyServiceId !== null && $this->db->table('emergency_services')->where('id', $emergencyServiceId)->countAllResults() === 0) {
+        if ($emergencyServiceId !== null && model(EmergencyServiceModel::class)->find($emergencyServiceId) === null) {
             throw new InvalidArgumentException('El servicio de emergencia no existe.');
         }
     }
@@ -217,14 +219,18 @@ final class UserAdminService
             throw new InvalidArgumentException('El usuario solo puede contener letras, números y puntos.');
         }
 
-        $query = $this->db->table('users')->where('username', $username);
-
-        if ($ignoreId !== null) {
-            $query->where('id !=', $ignoreId);
-        }
-
-        if ($query->countAllResults() > 0) {
+        if ($this->users->usernameTaken($username, $ignoreId)) {
             throw new InvalidArgumentException('Ya existe un usuario con ese nombre.');
+        }
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     */
+    private function assertCorporationExists(?int $corporationId): void
+    {
+        if ($corporationId !== null && model(CorporationModel::class)->find($corporationId) === null) {
+            throw new InvalidArgumentException('La corporación no existe.');
         }
     }
 

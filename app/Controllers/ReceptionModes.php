@@ -25,11 +25,8 @@ class ReceptionModes extends BaseController
      */
     public function data(): ResponseInterface
     {
-        $builder = db_connect()->table('reception_modes')
-            ->select('id, code, name, created_at', false);
-
         $table = new DataTableServer(
-            $builder,
+            model(ReceptionModeModel::class)->dataTableQuery(),
             columns: [
                 'id'         => 'id',
                 'code'       => 'code',
@@ -146,13 +143,7 @@ class ReceptionModes extends BaseController
             return 'El nombre es obligatorio (máximo 100 caracteres).';
         }
 
-        $query = model(ReceptionModeModel::class)->where('code', $input['code']);
-
-        if ($ignoreId !== null) {
-            $query->where('id !=', $ignoreId);
-        }
-
-        if ($query->countAllResults() > 0) {
+        if (model(ReceptionModeModel::class)->codeTaken($input['code'], $ignoreId)) {
             return 'Ya existe un modo de recepción con ese código.';
         }
 

@@ -25,11 +25,8 @@ class EmergencyServices extends BaseController
      */
     public function data(): ResponseInterface
     {
-        $builder = db_connect()->table('emergency_services')
-            ->select('id, phone, name, created_at', false);
-
         $table = new DataTableServer(
-            $builder,
+            model(EmergencyServiceModel::class)->dataTableQuery(),
             columns: [
                 'id'         => 'id',
                 'phone'      => 'phone',
@@ -108,10 +105,7 @@ class EmergencyServices extends BaseController
         $before = $this->findService($id);
 
         // Un servicio con usuarios o incidentes asociados no se elimina.
-        $users     = db_connect()->table('users')->where('emergency_service_id', $id)->countAllResults();
-        $incidents = db_connect()->table('incidents')->where('emergency_service_id', $id)->countAllResults();
-
-        if ($users > 0 || $incidents > 0) {
+        if (model(EmergencyServiceModel::class)->hasUsersOrIncidents($id)) {
             return redirect()->to(url_to('emergency-services'))
                 ->with('error', 'No se puede eliminar: el servicio tiene usuarios o incidentes asociados.');
         }

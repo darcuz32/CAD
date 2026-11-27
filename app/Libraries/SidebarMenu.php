@@ -63,12 +63,25 @@ final class SidebarMenu
     }
 
     /**
+     * Una entrada de catálogo de extorsión (la clave es la de App\Libraries\ExtortionCatalogs).
+     *
+     * @return array<string, string>
+     */
+    private static function catalog(string $key, string $label): array
+    {
+        return ['label' => $label, 'url' => 'extortion-catalogs/' . $key, 'active' => 'extortion-catalogs/' . $key . '*'];
+    }
+
+    /**
      * Menú completo, antes de filtrar por permisos.
      *
      * @return list<array<string, mixed>>
      */
     private static function definitions(): array
     {
+        $catalogPermission = 'extortion_catalogs.view';
+        $catalogIcon       = '<path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M12 8v4"/><path d="M12 16h.01"/>';
+
         return [
             [
                 'label'      => 'Inicio',
@@ -132,29 +145,59 @@ final class SidebarMenu
                 'permission' => 'units.view',
                 'icon'       => '<path d="M3 7l9 -4l9 4l-9 4z"/><path d="M3 7v10l9 4l9 -4v-10"/><path d="M12 11v10"/>',
             ],
+
+            // Catálogos agrupados por la sección del incidente que los usa.
             [
-                'label'      => 'Catálogos',
-                'permission' => 'extortion_catalogs.view',
-                'icon'       => '<path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+                'label'      => 'Catálogos de corporación',
+                'permission' => $catalogPermission,
+                'icon'       => $catalogIcon,
                 'children'   => [
-                    ['label' => 'Tipos de teléfono', 'url' => 'extortion-catalogs/phone-types', 'active' => 'extortion-catalogs/phone-types*'],
-                    ['label' => 'Medios de contacto', 'url' => 'extortion-catalogs/contact-means', 'active' => 'extortion-catalogs/contact-means*'],
-                    ['label' => 'Tipos de extorsión', 'url' => 'extortion-catalogs/extortion-types', 'active' => 'extortion-catalogs/extortion-types*'],
-                    ['label' => 'Identidades', 'url' => 'extortion-catalogs/identities', 'active' => 'extortion-catalogs/identities*'],
-                    ['label' => 'Bienes entregados', 'url' => 'extortion-catalogs/delivered-goods', 'active' => 'extortion-catalogs/delivered-goods*'],
-                    ['label' => 'Causas', 'url' => 'extortion-catalogs/injury-causes', 'active' => 'extortion-catalogs/injury-causes*'],
-                    ['label' => 'Tipos de persona', 'url' => 'extortion-catalogs/person-types', 'active' => 'extortion-catalogs/person-types*'],
-                    ['label' => 'Custodias', 'url' => 'extortion-catalogs/custodies', 'active' => 'extortion-catalogs/custodies*'],
-                    ['label' => 'Armas', 'url' => 'extortion-catalogs/weapons', 'active' => 'extortion-catalogs/weapons*'],
-                    ['label' => 'Roles', 'url' => 'extortion-catalogs/injury-roles', 'active' => 'extortion-catalogs/injury-roles*'],
-                    ['label' => 'Lesiones', 'url' => 'extortion-catalogs/injuries', 'active' => 'extortion-catalogs/injuries*'],
-                    ['label' => 'Enfermedades', 'url' => 'extortion-catalogs/illnesses', 'active' => 'extortion-catalogs/illnesses*'],
-                    ['label' => 'Escolaridades', 'url' => 'extortion-catalogs/schooling-levels', 'active' => 'extortion-catalogs/schooling-levels*'],
-                    ['label' => 'Ocupaciones', 'url' => 'extortion-catalogs/occupations', 'active' => 'extortion-catalogs/occupations*'],
-                    ['label' => 'Países', 'url' => 'extortion-catalogs/countries', 'active' => 'extortion-catalogs/countries*'],
-                    ['label' => 'Estados civiles', 'url' => 'extortion-catalogs/marital-statuses', 'active' => 'extortion-catalogs/marital-statuses*'],
+                    self::catalog('incident-services', 'Servicios'),
+                    self::catalog('zones', 'Zonas'),
+                    self::catalog('subzones', 'Subzonas'),
+                    self::catalog('zc-codes', 'ZC'),
+                    self::catalog('cancel-reasons', 'Motivos de cancelación'),
+                    self::catalog('close-reasons', 'Motivos de cierre'),
                 ],
             ],
+            [
+                'label'      => 'Catálogos de extorsión',
+                'permission' => $catalogPermission,
+                'icon'       => $catalogIcon,
+                'children'   => [
+                    self::catalog('phone-types', 'Tipos de teléfono'),
+                    self::catalog('contact-means', 'Medios de contacto'),
+                    self::catalog('extortion-types', 'Tipos de extorsión'),
+                    self::catalog('identities', 'Identidades'),
+                    self::catalog('delivered-goods', 'Bienes entregados'),
+                ],
+            ],
+            [
+                'label'      => 'Catálogos de heridos',
+                'permission' => $catalogPermission,
+                'icon'       => $catalogIcon,
+                'children'   => [
+                    self::catalog('injury-causes', 'Causas'),
+                    self::catalog('person-types', 'Tipos de persona'),
+                    self::catalog('custodies', 'Custodias'),
+                    self::catalog('weapons', 'Armas'),
+                    self::catalog('injury-roles', 'Roles'),
+                    self::catalog('injuries', 'Lesiones'),
+                    self::catalog('illnesses', 'Enfermedades'),
+                ],
+            ],
+            [
+                'label'      => 'Catálogos de detenidos',
+                'permission' => $catalogPermission,
+                'icon'       => $catalogIcon,
+                'children'   => [
+                    self::catalog('schooling-levels', 'Escolaridades'),
+                    self::catalog('occupations', 'Ocupaciones'),
+                    self::catalog('countries', 'Países'),
+                    self::catalog('marital-statuses', 'Estados civiles'),
+                ],
+            ],
+
             [
                 'label'      => 'Matriz de atención',
                 'url'        => 'attention-matrix',

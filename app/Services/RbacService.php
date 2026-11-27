@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use CodeIgniter\Database\BaseConnection;
+use App\Models\AuthGroupUserModel;
+use App\Models\AuthPermissionUserModel;
+use App\Models\AuthRoleModel;
+use App\Models\AuthRolePermissionModel;
+use App\Models\UserModel;
 use CodeIgniter\Shield\Authorization\PermissionMatcher;
 use InvalidArgumentException;
 use RuntimeException;
-use Throwable;
 
 /**
  * Dynamic roles and per-user permissions.
@@ -33,10 +36,6 @@ final class RbacService
     /** @var array<int, list<string>> user id => grants, cached per request */
     private array $grantCache = [];
 
-    public function __construct(private readonly BaseConnection $db)
-    {
-    }
-
     // ------------------------------------------------------------------
     // Catalogue
     // ------------------------------------------------------------------
@@ -58,31 +57,18 @@ final class RbacService
      */
     public function roles(): array
     {
-        $roles = $this->db->table('auth_roles')
-            ->orderBy('is_system', 'DESC')
-            ->orderBy('name', 'ASC')
-            ->get()->getResultArray();
-
         $grants = [];
 
-        foreach ($this->db->table('auth_role_permissions')->orderBy('permission', 'ASC')->get()->getResultArray() as $row) {
+        foreach (model(AuthRolePermissionModel::class)->allGrantsOrdered() as $row) {
             $grants[(int) $row['role_id']][] = $row['permission'];
         }
 
-        $members = [];
+        $members = model(AuthGroupUserModel::class)->memberCounts();
 
-        $rows = $this->db->query(
-            'SELECT g.`group` AS name, COUNT(DISTINCT g.user_id) AS total
-               FROM auth_groups_users g
-               JOIN users u ON u.id = g.user_id AND u.deleted_at IS NULL
-              GROUP BY g.`group`',
-        )->getResultArray();
-
-        foreach ($rows as $row) {
-            $members[$row['name']] = (int) $row['total'];
-        }
-
-        return array_map(fn (array $role): array => $this->shapeRole($role, $grants, $members), $roles);
+        return array_map(
+            fn (array $role): array => $this->shapeRole($role, $grants, $members),
+            model(AuthRoleModel::class)->allOrdered(),
+        );
     }
 
     /**
@@ -115,14 +101,14 @@ final class RbacService
             throw new InvalidArgumentException('El nombre debe tener entre 2 y 64 caracteres: letras minúsculas, números, "_" o "-", y empezar por una letra.');
         }
 
-        if ($this->db->table('auth_roles')->where('name', $name)->countAllResults() > 0) {
+        if (model(AuthRoleModel::class)->nameExists($name)) {
             throw new InvalidArgumentException('Ya existe un rol con ese nombre.');
         }
 
         $id = $this->transact(function () use ($name, $title, $description, $permissions): int {
             $now = date('Y-m-d H:i:s');
 
-            $this->db->table('auth_roles')->insert([
+            $id = model(AuthRoleModel::class)->insertRole([
                 'name'        => $name,
                 'title'       => $title,
                 'description' => $description,
@@ -131,8 +117,7 @@ final class RbacService
                 'updated_at'  => $now,
             ]);
 
-            $id = (int) $this->db->insertID();
-            $this->writeRolePermissions($id, $permissions);
+            model(AuthRolePermissionModel::class)->replaceForRole($id, $permissions);
 
             return $id;
         });
@@ -167,16 +152,31 @@ final class RbacService
         $before = $this->roleSnapshot($id);
 
         $this->transact(function () use ($id, $title, $description, $permissions): void {
-            $this->db->table('auth_roles')->where('id', $id)->update([
+            model(AuthRoleModel::class)->updateRole($id, [
                 'title'       => $title,
                 'description' => $description,
                 'updated_at'  => date('Y-m-d H:i:s'),
             ]);
 
-            $this->writeRolePermissions($id, $permissions);
+            model(AuthRolePermissionModel::class)->replaceForRole($id, $permissions);
         });
 
         service('audit')->updated('roles', $id, $before, $this->roleSnapshot($id));
+    }
+
+    /** Rol que exige una corporación asignada al usuario (despachos por corporación). */
+    public const DISPATCHER_ROLE = 'despachador';
+
+    /**
+     * @param list<string> $roleNames
+     *
+     * @throws InvalidArgumentException
+     */
+    public function assertCorporationForRoles(array $roleNames, ?int $corporationId): void
+    {
+        if (in_array(self::DISPATCHER_ROLE, $roleNames, true) && $corporationId === null) {
+            throw new InvalidArgumentException('El rol Despachador requiere una corporación asignada al usuario.');
+        }
     }
 
     /** Rol que exige que el usuario tenga un servicio de emergencia asignado. */
@@ -191,7 +191,8 @@ final class RbacService
      */
     public function assertServiceForRoles(array $roleNames, ?int $emergencyServiceId): void
     {
-        if (in_array(self::OPERATOR_ROLE, $roleNames, true) && $emergencyServiceId === null) {
+        // Operador y Despachador trabajan dentro de un servicio de emergencia.
+        if (array_intersect([self::OPERATOR_ROLE, 'despachador'], $roleNames) !== [] && $emergencyServiceId === null) {
             throw new InvalidArgumentException('El rol Operador requiere un servicio de emergencia. Asígnalo al usuario antes.');
         }
     }
@@ -216,9 +217,9 @@ final class RbacService
         $before = $this->roleSnapshot($id);
 
         $this->transact(function () use ($id, $role): void {
-            $this->db->table('auth_groups_users')->where('group', $role['name'])->delete();
-            $this->db->table('auth_role_permissions')->where('role_id', $id)->delete();
-            $this->db->table('auth_roles')->where('id', $id)->delete();
+            model(AuthGroupUserModel::class)->deleteByGroup($role['name']);
+            model(AuthRolePermissionModel::class)->deleteForRole($id);
+            model(AuthRoleModel::class)->deleteRole($id);
         });
 
         service('audit')->deleted('roles', $id, $before);
@@ -238,9 +239,7 @@ final class RbacService
      */
     public function userRoles(int $userId): array
     {
-        $rows = $this->db->table('auth_groups_users')->select('group')->where('user_id', $userId)->get()->getResultArray();
-
-        return array_values(array_unique(array_column($rows, 'group')));
+        return array_values(array_unique(model(AuthGroupUserModel::class)->rolesOfUser($userId)));
     }
 
     /**
@@ -250,9 +249,7 @@ final class RbacService
      */
     public function userDirectPermissions(int $userId): array
     {
-        $rows = $this->db->table('auth_permissions_users')->select('permission')->where('user_id', $userId)->get()->getResultArray();
-
-        return array_values(array_unique(array_column($rows, 'permission')));
+        return array_values(array_unique(model(AuthPermissionUserModel::class)->permissionsOfUser($userId)));
     }
 
     /**
@@ -262,14 +259,7 @@ final class RbacService
      */
     public function userRolePermissions(int $userId): array
     {
-        $rows = $this->db->table('auth_groups_users g')
-            ->select('rp.permission')
-            ->join('auth_roles r', 'r.name = g.group')
-            ->join('auth_role_permissions rp', 'rp.role_id = r.id')
-            ->where('g.user_id', $userId)
-            ->get()->getResultArray();
-
-        return $this->expand(array_column($rows, 'permission'));
+        return $this->expand(model(AuthRolePermissionModel::class)->permissionsForUser($userId));
     }
 
     /**
@@ -282,7 +272,7 @@ final class RbacService
      */
     public function setUserAccess(int $userId, array $roleNames, array $permissions): void
     {
-        $known = array_column($this->db->table('auth_roles')->select('name')->get()->getResultArray(), 'name');
+        $known = model(AuthRoleModel::class)->names();
 
         foreach ($roleNames as $name) {
             if (! in_array($name, $known, true)) {
@@ -290,21 +280,16 @@ final class RbacService
             }
         }
 
+        $users = model(UserModel::class);
+
         // El rol Operador exige un servicio de emergencia asignado al usuario.
-        $currentService = $this->db->table('users')->select('emergency_service_id')->where('id', $userId)->get()->getRow('emergency_service_id');
-        $this->assertServiceForRoles($roleNames, $currentService === null ? null : (int) $currentService);
+        $this->assertServiceForRoles($roleNames, $users->serviceIdOf($userId));
+        $this->assertCorporationForRoles($roleNames, $users->corporationIdOf($userId));
 
         // Only one active user may be superadmin.
-        if (in_array('superadmin', $roleNames, true)) {
-            $others = $this->db->table('auth_groups_users g')
-                ->join('users u', 'u.id = g.user_id AND u.deleted_at IS NULL')
-                ->where('g.group', 'superadmin')
-                ->where('g.user_id !=', $userId)
-                ->countAllResults();
-
-            if ($others > 0) {
-                throw new InvalidArgumentException('Solo puede haber un usuario superadmin. Quita antes ese rol al otro usuario.');
-            }
+        if (in_array('superadmin', $roleNames, true)
+            && model(AuthGroupUserModel::class)->otherActiveMembers('superadmin', $userId) > 0) {
+            throw new InvalidArgumentException('Solo puede haber un usuario superadmin. Quita antes ese rol al otro usuario.');
         }
 
         $permissions = $this->validPermissions($permissions);
@@ -312,16 +297,18 @@ final class RbacService
         $before = ['roles' => $this->userRoles($userId), 'permissions' => $this->userDirectPermissions($userId)];
 
         $this->transact(function () use ($userId, $roleNames, $permissions): void {
-            $now = date('Y-m-d H:i:s');
+            $now        = date('Y-m-d H:i:s');
+            $memberships = model(AuthGroupUserModel::class);
+            $grants      = model(AuthPermissionUserModel::class);
 
-            $this->db->table('auth_groups_users')->where('user_id', $userId)->delete();
+            $memberships->deleteForUser($userId);
             foreach (array_unique($roleNames) as $name) {
-                $this->db->table('auth_groups_users')->insert(['user_id' => $userId, 'group' => $name, 'created_at' => $now]);
+                $memberships->insertMembership($userId, $name, $now);
             }
 
-            $this->db->table('auth_permissions_users')->where('user_id', $userId)->delete();
+            $grants->deleteForUser($userId);
             foreach ($permissions as $permission) {
-                $this->db->table('auth_permissions_users')->insert(['user_id' => $userId, 'permission' => $permission, 'created_at' => $now]);
+                $grants->insertPermission($userId, $permission, $now);
             }
         });
 
@@ -342,10 +329,7 @@ final class RbacService
             'name'        => $role['name'] ?? null,
             'title'       => $role['title'] ?? null,
             'description' => $role['description'] ?? null,
-            'permissions' => $this->expand(array_column(
-                $this->db->table('auth_role_permissions')->select('permission')->where('role_id', $roleId)->get()->getResultArray(),
-                'permission',
-            )),
+            'permissions' => $this->expand(model(AuthRolePermissionModel::class)->permissionsOfRole($roleId)),
         ];
     }
 
@@ -371,21 +355,7 @@ final class RbacService
      */
     public function countManagers(): int
     {
-        $sql = 'SELECT COUNT(DISTINCT u.id) AS total
-                  FROM users u
-                 WHERE u.deleted_at IS NULL
-                   AND (
-                        EXISTS (SELECT 1 FROM auth_permissions_users p
-                                 WHERE p.user_id = u.id AND p.permission = ?)
-                     OR EXISTS (SELECT 1 FROM auth_groups_users g
-                                  JOIN auth_roles r ON r.name = g.group
-                                  JOIN auth_role_permissions rp ON rp.role_id = r.id
-                                 WHERE g.user_id = u.id AND rp.permission IN (?, ?))
-                   )';
-
-        $manage = self::MANAGE_PERMISSION;
-
-        return (int) $this->db->query($sql, [$manage, $manage, self::ALL_PERMISSIONS])->getRow()->total;
+        return model(UserModel::class)->countManagers(self::MANAGE_PERMISSION, self::ALL_PERMISSIONS);
     }
 
     /**
@@ -406,10 +376,7 @@ final class RbacService
 
     private function hasAllPermissions(int $roleId): bool
     {
-        return $this->db->table('auth_role_permissions')
-            ->where('role_id', $roleId)
-            ->where('permission', self::ALL_PERMISSIONS)
-            ->countAllResults() > 0;
+        return model(AuthRolePermissionModel::class)->hasAll($roleId, self::ALL_PERMISSIONS);
     }
 
     // ------------------------------------------------------------------
@@ -442,45 +409,18 @@ final class RbacService
      */
     private function transact(callable $work): mixed
     {
-        $this->db->transStart();
-
         try {
-            $result = $work();
+            return model(AuthRoleModel::class)->transaction(function () use ($work): mixed {
+                $result = $work();
 
-            if ($this->countManagers() < 1) {
-                throw new RuntimeException('Este cambio dejaría a ningún usuario activo con el permiso "' . self::MANAGE_PERMISSION . '".');
-            }
+                if ($this->countManagers() < 1) {
+                    throw new RuntimeException('Este cambio dejaría a ningún usuario activo con el permiso "' . self::MANAGE_PERMISSION . '".');
+                }
 
-            $this->db->transComplete();
-        } catch (Throwable $e) {
-            $this->db->transRollback();
+                return $result;
+            }, 'No se pudieron guardar los cambios. Inténtalo de nuevo.');
+        } finally {
             $this->grantCache = [];
-
-            throw $e;
-        }
-
-        $this->grantCache = [];
-
-        if (! $this->db->transStatus()) {
-            throw new RuntimeException('No se pudieron guardar los cambios. Inténtalo de nuevo.');
-        }
-
-        return $result;
-    }
-
-    /**
-     * @param list<string> $permissions
-     */
-    private function writeRolePermissions(int $roleId, array $permissions): void
-    {
-        $this->db->table('auth_role_permissions')->where('role_id', $roleId)->delete();
-
-        foreach ($permissions as $permission) {
-            $this->db->table('auth_role_permissions')->insert([
-                'role_id'    => $roleId,
-                'permission' => $permission,
-                'created_at' => date('Y-m-d H:i:s'),
-            ]);
         }
     }
 
@@ -489,7 +429,7 @@ final class RbacService
      */
     private function findRoleRow(int $id): ?array
     {
-        return $this->db->table('auth_roles')->where('id', $id)->get()->getRowArray();
+        return model(AuthRoleModel::class)->find($id);
     }
 
     /**

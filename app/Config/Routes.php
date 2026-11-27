@@ -222,81 +222,121 @@ $routes->post('units/(:num)', 'Units::update/$1', ['as' => 'units.update', 'filt
 $routes->post('units/(:num)/delete', 'Units::delete/$1', ['as' => 'units.delete', 'filter' => ['csrf', 'permission:units.delete']]);
 
 // Vehículos del incidente
-$routes->post('incidents/(:num)/vehiculos', 'Vehicles::add/$1', [
+$routes->post('incidents/(:any)/vehiculos', 'Vehicles::add/$1', [
     'as'     => 'incidents.vehicles.add',
     'filter' => ['csrf', 'permission:incidents.edit'],
 ]);
-$routes->get('incidents/(:num)/vehiculos', 'Vehicles::list/$1', [
+$routes->get('incidents/(:any)/vehiculos', 'Vehicles::list/$1', [
     'as'     => 'incidents.vehicles.list',
     'filter' => 'permission:incidents.view',
 ]);
 
 // Detenidos del incidente
-$routes->post('incidents/(:num)/detenidos', 'Detainees::add/$1', [
+$routes->post('incidents/(:any)/detenidos', 'Detainees::add/$1', [
     'as'     => 'incidents.detainees.add',
     'filter' => ['csrf', 'permission:incidents.edit'],
 ]);
-$routes->get('incidents/(:num)/detenidos', 'Detainees::list/$1', [
+$routes->get('incidents/(:any)/detenidos', 'Detainees::list/$1', [
     'as'     => 'incidents.detainees.list',
     'filter' => 'permission:incidents.view',
 ]);
 
 // Heridos del incidente
-$routes->post('incidents/(:num)/heridos', 'Injured::add/$1', [
+$routes->post('incidents/(:any)/heridos', 'Injured::add/$1', [
     'as'     => 'incidents.injured.add',
     'filter' => ['csrf', 'permission:incidents.edit'],
 ]);
-$routes->get('incidents/(:num)/heridos', 'Injured::list/$1', [
+$routes->get('incidents/(:any)/heridos', 'Injured::list/$1', [
     'as'     => 'incidents.injured.list',
     'filter' => 'permission:incidents.view',
 ]);
 
 // Extorsiones del incidente
-$routes->post('incidents/(:num)/extorsiones', 'Extortions::add/$1', [
+$routes->post('incidents/(:any)/extorsiones', 'Extortions::add/$1', [
     'as'     => 'incidents.extortions.add',
     'filter' => ['csrf', 'permission:incidents.edit'],
 ]);
-$routes->get('incidents/(:num)/extorsiones', 'Extortions::list/$1', [
+$routes->get('incidents/(:any)/extorsiones', 'Extortions::list/$1', [
     'as'     => 'incidents.extortions.list',
     'filter' => 'permission:incidents.view',
 ]);
 
-$routes->post('incidents/(:num)/ligados', 'Incidents::linkIncident/$1', [
+$routes->post('incidents/(:num)/corporaciones/(:num)/quitar', 'Incidents::removeCorporation/$1/$2', [
+    'as'     => 'incidents.corporations.remove',
+    'filter' => ['csrf', 'permission:incidents.edit'],
+]);
+$routes->post('incidents/(:num)/corporaciones', 'Incidents::addCorporation/$1', [
+    'as'     => 'incidents.corporations.add',
+    'filter' => ['csrf', 'permission:incidents.edit'],
+]);
+$routes->post('incidents/(:any)/tomar', 'Incidents::take/$1', [
+    'as'     => 'incidents.take',
+    'filter' => ['csrf', 'permission:incidents.dispatch'],
+]);
+$routes->post('incidents/(:any)/despacho', 'Incidents::dispatchSave/$1', [
+    'as'     => 'incidents.dispatch.save',
+    'filter' => ['csrf', 'permission:incidents.dispatch'],
+]);
+$routes->post('incidents/(:any)/ligados', 'Incidents::linkIncident/$1', [
     'as'     => 'incidents.links.add',
     'filter' => ['csrf', 'permission:incidents.edit'],
 ]);
-$routes->get('incidents/(:num)/ligados', 'Incidents::linkedIncidents/$1', [
+$routes->get('incidents/(:any)/divididos', 'Incidents::divided/$1', [
+    'as'     => 'incidents.divided',
+    'filter' => 'permission:incidents.view',
+]);
+$routes->get('incidents/(:any)/ligados', 'Incidents::linkedIncidents/$1', [
     'as'     => 'incidents.links.list',
     'filter' => 'permission:incidents.view',
 ]);
 
-$routes->post('incidents/(:num)/adjuntos', 'Incidents::addAttachment/$1', [
+$routes->post('incidents/(:any)/adjuntos', 'Incidents::addAttachment/$1', [
     'as'     => 'incidents.attachments.add',
     'filter' => ['csrf', 'permission:incidents.edit'],
 ]);
-$routes->get('incidents/(:num)/adjuntos', 'Incidents::listAttachments/$1', [
+$routes->get('incidents/(:any)/adjuntos', 'Incidents::listAttachments/$1', [
     'as'     => 'incidents.attachments.list',
     'filter' => 'permission:incidents.view',
 ]);
-$routes->get('incidents/(:num)/adjuntos/(:num)', 'Incidents::downloadAttachment/$1/$2', [
+$routes->get('incidents/(:any)/adjuntos/(:num)', 'Incidents::downloadAttachment/$1/$2', [
     'as'     => 'incidents.attachments.download',
     'filter' => 'permission:incidents.view',
 ]);
-$routes->post('incidents/(:num)/desaparecidos', 'Incidents::addMissingPerson/$1', [
+$routes->post('incidents/(:any)/desaparecidos', 'Incidents::addMissingPerson/$1', [
     'as'     => 'incidents.missing.add',
     'filter' => ['csrf', 'permission:incidents.edit'],
 ]);
-$routes->get('incidents/(:num)/desaparecidos', 'Incidents::missingPersons/$1', [
+$routes->get('incidents/(:any)/desaparecidos', 'Incidents::missingPersons/$1', [
     'as'     => 'incidents.missing.list',
     'filter' => 'permission:incidents.view',
 ]);
-$routes->post('incidents/(:num)/notas', 'Incidents::addNote/$1', [
+$routes->post('incidents/(:any)/notas', 'Incidents::addNote/$1', [
     'as'     => 'incidents.notes',
     'filter' => ['csrf', 'permission:incidents.edit'],
 ]);
-$routes->post('incidents/(:num)/cancelar', 'Incidents::cancel/$1', [
+$routes->post('incidents/(:any)/unidades', 'Incidents::assignUnit/$1', [
+    'as'     => 'incidents.units.assign',
+    'filter' => ['csrf', 'permission:incidents.dispatch'],
+]);
+$routes->post('incidents/(:any)/unidades/(:num)/liberar', 'Incidents::releaseUnit/$1/$2', [
+    'as'     => 'incidents.units.release',
+    'filter' => ['csrf', 'permission:incidents.dispatch'],
+]);
+$routes->post('incidents/(:any)/unidades/(:num)/notas', 'Incidents::noteUnit/$1/$2', [
+    'as'     => 'incidents.units.note',
+    'filter' => ['csrf', 'permission:incidents.dispatch'],
+]);
+$routes->post('incidents/(:any)/cerrar', 'Incidents::closeDispatch/$1', [
+    'as'     => 'incidents.dispatch.close',
+    'filter' => ['csrf', 'permission:incidents.dispatch'],
+]);
+$routes->post('incidents/(:any)/cancelar', 'Incidents::cancel/$1', [
     'as'     => 'incidents.cancel',
     'filter' => ['csrf', 'permission:incidents.cancel'],
+]);
+$routes->get('incidents/unidades-estado', 'Incidents::unitStatus', [
+    'as'     => 'incidents.units.status',
+    'filter' => 'permission:incidents.units_overview',
 ]);
 $routes->get('incidents/buscar', 'Incidents::search', [
     'as'     => 'incidents.search',
@@ -310,7 +350,7 @@ $routes->get('incidents/capturing', 'Incidents::capturing', [
     'as'     => 'incidents.capturing',
     'filter' => 'permission:incidents.edit',
 ]);
-$routes->get('incidents/(:num)/tab', 'Incidents::tab/$1', [
+$routes->get('incidents/(:any)/tab', 'Incidents::tab/$1', [
     'as'     => 'incidents.tab',
     'filter' => 'permission:incidents.view',
 ]);
@@ -324,6 +364,10 @@ $routes->get('incidents/(:num)', 'Incidents::show/$1', [
 ]);
 $routes->get('incidents/options/types', 'Incidents::optionsTypes', [
     'as'     => 'incidents.options.types',
+    'filter' => 'permission:incidents.create',
+]);
+$routes->get('incidents/options/matriz', 'Incidents::optionsMatrix', [
+    'as'     => 'incidents.options.matrix',
     'filter' => 'permission:incidents.create',
 ]);
 $routes->get('incidents/options/subtypes', 'Incidents::optionsSubtypes', [

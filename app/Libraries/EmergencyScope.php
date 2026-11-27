@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Libraries;
 
+use App\Models\UserModel;
+
 /**
  * Servicio de emergencia del usuario que está conectado.
  *
@@ -23,12 +25,6 @@ final class EmergencyScope
             return null;
         }
 
-        $value = db_connect()->table('users')
-            ->select('emergency_service_id')
-            ->where('id', (int) $userId)
-            ->get()
-            ->getRow('emergency_service_id');
-
-        return $value === null ? null : (int) $value;
+        return model(UserModel::class)->serviceIdOf((int) $userId);
     }
 }

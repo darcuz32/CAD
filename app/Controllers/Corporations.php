@@ -25,11 +25,8 @@ class Corporations extends BaseController
      */
     public function data(): ResponseInterface
     {
-        $builder = db_connect()->table('corporations')
-            ->select('id, code, name, created_at', false);
-
         $table = new DataTableServer(
-            $builder,
+            model(CorporationModel::class)->dataTableQuery(),
             columns: [
                 'id'         => 'id',
                 'code'       => 'code',
@@ -108,7 +105,7 @@ class Corporations extends BaseController
         $before = $this->findCorporation($id);
 
         // Una corporación asignada a algún incidente no se elimina.
-        if (db_connect()->table('incidents')->where('corporation_id', $id)->countAllResults() > 0) {
+        if (model(CorporationModel::class)->hasIncidents($id)) {
             return redirect()->to(url_to('corporations'))
                 ->with('error', 'No se puede eliminar: la corporación está asignada a incidentes.');
         }
@@ -146,13 +143,7 @@ class Corporations extends BaseController
             return 'El nombre es obligatorio (máximo 100 caracteres).';
         }
 
-        $query = model(CorporationModel::class)->where('code', $input['code']);
-
-        if ($ignoreId !== null) {
-            $query->where('id !=', $ignoreId);
-        }
-
-        if ($query->countAllResults() > 0) {
+        if (model(CorporationModel::class)->codeTaken($input['code'], $ignoreId)) {
             return 'Ya existe una corporación con ese código.';
         }
 

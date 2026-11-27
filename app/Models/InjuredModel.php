@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace App\Models;
 
 use CodeIgniter\Model;
+use App\Models\Concerns\ScopedToDispatch;
 
 /**
  * Heridos de un incidente (tabla injured).
  */
 class InjuredModel extends Model
 {
+    use ScopedToDispatch;
+
     protected $table          = 'injured';
     protected $primaryKey     = 'id';
     protected $returnType     = 'array';
@@ -25,4 +28,22 @@ class InjuredModel extends Model
         'transfer_reason', 'created_by', 'created_at',
     ];
     protected $useTimestamps  = false;
+
+    /**
+     * Heridos visibles para el base o el hijo, con su causa y lesión.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function listVisible(int $base, ?int $dispatch): array
+    {
+        $builder = $this->db->table('injured j')
+            ->select('j.id, j.injured_first_name, j.injured_paternal_surname, j.injured_maternal_surname, j.age, j.sex,
+                j.death_flag, j.created_at, c.name AS cause, i.name AS injury', false)
+            ->join('injury_causes c', 'c.id = j.cause_id', 'left')
+            ->join('injuries i', 'i.id = j.injury_id', 'left');
+
+        $this->whereVisible($builder, 'j.', $base, $dispatch);
+
+        return $builder->orderBy('j.created_at', 'ASC')->orderBy('j.id', 'ASC')->get()->getResultArray();
+    }
 }

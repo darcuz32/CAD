@@ -18,13 +18,7 @@ class AttentionMatrix extends BaseController
     {
         $user = auth()->user();
 
-        $rows = db_connect()->table('attention_matrix m')
-            ->select('m.incident_type_id, m.corporation_id, t.code AS type_code, t.name AS type_name, c.code AS corp_code, c.name AS corp_name')
-            ->join('incident_types t', 't.id = m.incident_type_id')
-            ->join('corporations c', 'c.id = m.corporation_id')
-            ->orderBy('t.code', 'ASC')
-            ->orderBy('c.code', 'ASC')
-            ->get()->getResultArray();
+        $rows = model(AttentionMatrixModel::class)->groupedRows();
 
         $groups       = [];
         $corporations = [];
@@ -65,7 +59,7 @@ class AttentionMatrix extends BaseController
             $typeId = $this->typeIdFromPost();
             $ids    = $this->corporationIdsFromPost();
 
-            if (model(AttentionMatrixModel::class)->where('incident_type_id', $typeId)->countAllResults() > 0) {
+            if (model(AttentionMatrixModel::class)->typeHasMatrix($typeId)) {
                 throw new RuntimeException('Ese tipo ya tiene una matriz. Edítala desde la lista.');
             }
 
@@ -113,7 +107,7 @@ class AttentionMatrix extends BaseController
         $this->findType($typeId);
         $before = $this->corporationIdsFor($typeId);
 
-        model(AttentionMatrixModel::class)->where('incident_type_id', $typeId)->delete();
+        model(AttentionMatrixModel::class)->deleteForType($typeId);
 
         service('audit')->deleted('attention_matrix', $typeId, ['corporations' => $before]);
 
@@ -148,27 +142,7 @@ class AttentionMatrix extends BaseController
      */
     private function replaceCorporations(int $typeId, array $ids): void
     {
-        $db = db_connect();
-        $db->transStart();
-
-        $db->table('attention_matrix')->where('incident_type_id', $typeId)->delete();
-
-        $now = date('Y-m-d H:i:s');
-
-        foreach ($ids as $corporationId) {
-            $db->table('attention_matrix')->insert([
-                'incident_type_id' => $typeId,
-                'corporation_id'   => $corporationId,
-                'created_at'       => $now,
-                'updated_at'       => $now,
-            ]);
-        }
-
-        $db->transComplete();
-
-        if ($db->transStatus() === false) {
-            throw new RuntimeException('No se pudo guardar la matriz. Intenta de nuevo.');
-        }
+        model(AttentionMatrixModel::class)->replaceCorporations($typeId, $ids);
     }
 
     /**
@@ -178,18 +152,7 @@ class AttentionMatrix extends BaseController
      */
     private function corporationsFor(int $typeId): array
     {
-        $rows = db_connect()->table('attention_matrix m')
-            ->select('c.id, c.code, c.name')
-            ->join('corporations c', 'c.id = m.corporation_id')
-            ->where('m.incident_type_id', $typeId)
-            ->orderBy('c.code', 'ASC')
-            ->get()->getResultArray();
-
-        return array_map(static fn (array $row): array => [
-            'id'   => (int) $row['id'],
-            'code' => $row['code'],
-            'name' => $row['name'],
-        ], $rows);
+        return model(AttentionMatrixModel::class)->corporationsFor($typeId);
     }
 
     /**
@@ -197,10 +160,7 @@ class AttentionMatrix extends BaseController
      */
     private function corporationIdsFor(int $typeId): array
     {
-        return array_map('intval', array_column(
-            model(AttentionMatrixModel::class)->select('corporation_id')->where('incident_type_id', $typeId)->orderBy('corporation_id')->findAll(),
-            'corporation_id',
-        ));
+        return model(AttentionMatrixModel::class)->corporationIdsFor($typeId);
     }
 
     private function typeIdFromPost(): int

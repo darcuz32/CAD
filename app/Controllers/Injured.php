@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Libraries\EmergencyScope;
+use App\Libraries\IncidentRef;
 use App\Models\IncidentModel;
 use App\Models\InjuredModel;
 use CodeIgniter\Exceptions\PageNotFoundException;
@@ -29,9 +30,10 @@ class Injured extends BaseController
     /**
      * Guarda un herido del incidente (POST incidentes/(id)/heridos).
      */
-    public function add(int $id): ResponseInterface
+    public function add(string $id): ResponseInterface
     {
-        $this->findIncident($id);
+        $ref = IncidentRef::parse($id);
+        $this->findIncident($ref['base']);
 
         $input = array_combine(self::FIELDS, array_map(
             fn (string $name): string => (string) $this->request->getPost($name),
@@ -44,30 +46,23 @@ class Injured extends BaseController
         }
 
         try {
-            service('incidentService')->addInjured($id, $input, (int) auth()->id());
+            service('incidentService')->addInjured($ref['base'], $input, (int) auth()->id(), $ref['dispatch']);
         } catch (InvalidArgumentException | RuntimeException $e) {
             return $this->json(['ok' => false, 'error' => $e->getMessage()], 422);
         }
 
-        return $this->json(['ok' => true, 'count' => $this->count($id)]);
+        return $this->json(['ok' => true, 'count' => $this->count($ref['base'], $ref['dispatch']), 'deceased' => $this->deceasedCount($id)]);
     }
 
     /**
      * Heridos del incidente para la tabla del modal (GET incidentes/(id)/heridos).
      */
-    public function list(int $id): ResponseInterface
+    public function list(string $id): ResponseInterface
     {
-        $this->findIncident($id);
+        $ref = IncidentRef::parse($id);
+        $this->findIncident($ref['base']);
 
-        $rows = db_connect()->table('injured j')
-            ->select('j.id, j.injured_first_name, j.injured_paternal_surname, j.injured_maternal_surname, j.age, j.sex,
-                j.death_flag, j.created_at, c.name AS cause, i.name AS injury', false)
-            ->join('injury_causes c', 'c.id = j.cause_id', 'left')
-            ->join('injuries i', 'i.id = j.injury_id', 'left')
-            ->where('j.incident_id', $id)
-            ->orderBy('j.created_at', 'ASC')
-            ->orderBy('j.id', 'ASC')
-            ->get()->getResultArray();
+        $rows = model(\App\Models\InjuredModel::class)->listVisible($ref['base'], $ref['dispatch']);
 
         return $this->response->setJSON(array_map(static function (array $row): array {
             $name = trim(implode(' ', array_filter([
@@ -87,9 +82,17 @@ class Injured extends BaseController
         }, $rows));
     }
 
-    private function count(int $id): int
+    private function count(int $id, ?int $dispatch = null): int
     {
-        return model(InjuredModel::class)->where('incident_id', $id)->countAllResults();
+        return model(\App\Models\InjuredModel::class)->countVisible($id, $dispatch);
+    }
+
+    /**
+     * Heridos del incidente marcados con "Muerte": son los fallecidos del incidente.
+     */
+    public static function deceasedCount(int $id): int
+    {
+        return model(InjuredModel::class)->where('incident_id', $id)->where('death_flag', 1)->countAllResults();
     }
 
     /**

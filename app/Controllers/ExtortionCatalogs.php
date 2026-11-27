@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Libraries\ExtortionCatalogs as Catalogs;
+use App\Models\CatalogModel;
 use CodeIgniter\HTTP\ResponseInterface;
 use RuntimeException;
 
@@ -19,7 +20,7 @@ class ExtortionCatalogs extends BaseController
         return view('extortion_catalogs/index', [
             'key'       => $key,
             'title'     => $catalog['title'],
-            'rows'      => db_connect()->table($catalog['table'])->orderBy('name', 'ASC')->get()->getResultArray(),
+            'rows'      => $this->model($catalog['table'])->orderBy('name', 'ASC')->findAll(),
             'canCreate' => $user->can('extortion_catalogs.create'),
             'canEdit'   => $user->can('extortion_catalogs.edit'),
             'canDelete' => $user->can('extortion_catalogs.delete'),
@@ -49,9 +50,9 @@ class ExtortionCatalogs extends BaseController
             return redirect()->back()->withInput()->with('error', $error);
         }
 
-        $now = date('Y-m-d H:i:s');
-        db_connect()->table($catalog['table'])->insert(['name' => $name, 'created_at' => $now, 'updated_at' => $now]);
-        $id = (int) db_connect()->insertID();
+        $catalogs = $this->model($catalog['table']);
+        $catalogs->insert(['name' => $name]);
+        $id = (int) $catalogs->getInsertID();
 
         service('audit')->created($catalog['table'], $id, ['name' => $name]);
 
@@ -82,7 +83,7 @@ class ExtortionCatalogs extends BaseController
             return redirect()->back()->withInput()->with('error', $error);
         }
 
-        db_connect()->table($catalog['table'])->where('id', $id)->update(['name' => $name, 'updated_at' => date('Y-m-d H:i:s')]);
+        $this->model($catalog['table'])->update($id, ['name' => $name]);
 
         service('audit')->updated($catalog['table'], $id, ['name' => $before['name']], ['name' => $name]);
 
@@ -91,16 +92,17 @@ class ExtortionCatalogs extends BaseController
 
     public function delete(string $key, int $id): ResponseInterface
     {
-        $catalog = Catalogs::get($key);
-        $before  = $this->findRow($catalog['table'], $id);
+        $catalog  = Catalogs::get($key);
+        $before   = $this->findRow($catalog['table'], $id);
+        $catalogs = $this->model($catalog['table']);
 
         // Un valor usado en alguna extorsión no se elimina.
-        if (db_connect()->table('extortions')->where($catalog['column'], $id)->countAllResults() > 0) {
+        if ($catalogs->inUse($catalog['column'], $id)) {
             return redirect()->to(url_to('extortion-catalogs', $key))
                 ->with('error', 'No se puede eliminar: el valor está en uso en extorsiones.');
         }
 
-        db_connect()->table($catalog['table'])->where('id', $id)->delete();
+        $catalogs->delete($id);
 
         service('audit')->deleted($catalog['table'], $id, ['name' => $before['name']]);
 
@@ -121,13 +123,15 @@ class ExtortionCatalogs extends BaseController
             return 'El nombre es obligatorio (máximo 120 caracteres).';
         }
 
-        $query = db_connect()->table($table)->where('name', $name);
+        return $this->model($table)->nameTaken($name, $ignoreId) ? 'Ya existe un registro con ese nombre.' : null;
+    }
 
-        if ($ignoreId !== null) {
-            $query->where('id !=', $ignoreId);
-        }
-
-        return $query->countAllResults() > 0 ? 'Ya existe un registro con ese nombre.' : null;
+    /**
+     * Modelo del catálogo indicado (CatalogModel apuntando a su tabla).
+     */
+    private function model(string $table): CatalogModel
+    {
+        return CatalogModel::forTable($table);
     }
 
     /**
@@ -135,7 +139,6 @@ class ExtortionCatalogs extends BaseController
      */
     private function findRow(string $table, int $id): array
     {
-        return db_connect()->table($table)->where('id', $id)->get()->getRowArray()
-            ?? throw new RuntimeException('Registro no encontrado.');
+        return $this->model($table)->find($id) ?? throw new RuntimeException('Registro no encontrado.');
     }
 }

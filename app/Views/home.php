@@ -1,11 +1,35 @@
 <?= $this->extend('layouts/main') ?>
 
-<?= $this->section('fluid') ?>1<?= $this->endSection() ?>
+<?= $this->section('fluid') ?><!-- contenedor a todo el ancho: la sección no está vacía --><?= $this->endSection() ?>
 
 <?= $this->section('pageStyles') ?>
 <link href="<?= base_url('assets/tom-select/tom-select.bootstrap5.min.css') ?>" rel="stylesheet">
 <link href="<?= base_url('assets/datatables/css/dataTables.bootstrap5.min.css') ?>" rel="stylesheet">
 <style>
+    /* Selects de Tom Select: con el tema oscuro usan los mismos colores que los demás campos de Tabler. */
+    .ts-wrapper .ts-control,
+    .ts-wrapper.single .ts-control,
+    .ts-wrapper.multi .ts-control,
+    .ts-dropdown {
+        background-color: var(--tblr-bg-surface);
+        color: var(--tblr-body-color);
+        border-color: var(--tblr-border-color);
+    }
+    .ts-wrapper.disabled .ts-control {
+        background-color: var(--tblr-bg-surface);
+        opacity: 1;
+    }
+    .ts-control input,
+    .ts-dropdown .option,
+    .ts-dropdown .create,
+    .ts-dropdown .no-results,
+    .ts-wrapper .item {
+        color: var(--tblr-body-color);
+    }
+    .ts-dropdown .option:hover,
+    .ts-dropdown .option.active {
+        background-color: var(--tblr-bg-surface-secondary, var(--tblr-gray-700));
+    }
     /* Búsqueda de incidentes: flota sobre la columna del tablero, sin fondo oscuro,
        para seguir viendo y usando la pestaña del incidente a la derecha. */
     #incident-search-modal { z-index: 1065; pointer-events: none; }
@@ -59,6 +83,9 @@
         <?php if (auth()->user()->can('incidents.view')) : ?>
             <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#incident-search-modal">Búsqueda de incidentes</button>
         <?php endif ?>
+        <?php if (auth()->user()->can('incidents.units_overview')) : ?>
+            <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#units-overview-modal">Unidades asignadas</button>
+        <?php endif ?>
     </div>
     <div class="card mb-3">
         <div class="card-header">
@@ -94,6 +121,7 @@
                         <th>Hora</th>
                         <th>Tipo</th>
                         <th>Prioridad</th>
+                        <?php if (auth()->user()->can('incidents.dispatch')) : ?><th></th><?php endif ?>
                     </tr>
                 </thead>
                 <tbody id="board-pending" style="cursor: pointer;">
@@ -343,7 +371,6 @@
 
 <?php
 // Opciones de los catálogos de Extorsiones (el valor es el id; el texto, el nombre).
-$extortionOptions = static fn (string $table): array => db_connect()->table($table)->orderBy('name', 'ASC')->get()->getResultArray();
 ?>
 <div class="modal fade floating-modal" id="extortion-form-modal" tabindex="-1" aria-hidden="true" data-bs-backdrop="false" data-bs-focus="false">
     <div class="modal-dialog modal-dialog-scrollable">
@@ -369,7 +396,7 @@ $extortionOptions = static fn (string $table): array => db_connect()->table($tab
                             <label class="form-label" for="ex-phone_type_id">Tipo de teléfono</label>
                             <select id="ex-phone_type_id" name="phone_type_id">
                                 <option value="">—</option>
-                                <?php foreach ($extortionOptions('phone_types') as $option) : ?>
+                                <?php foreach ($catalogOptions['phone_types'] as $option) : ?>
                                     <option value="<?= (int) $option['id'] ?>"><?= esc($option['name']) ?></option>
                                 <?php endforeach ?>
                             </select>
@@ -378,7 +405,7 @@ $extortionOptions = static fn (string $table): array => db_connect()->table($tab
                             <label class="form-label" for="ex-contact_means_id">Medio de contacto</label>
                             <select id="ex-contact_means_id" name="contact_means_id">
                                 <option value="">—</option>
-                                <?php foreach ($extortionOptions('contact_means') as $option) : ?>
+                                <?php foreach ($catalogOptions['contact_means'] as $option) : ?>
                                     <option value="<?= (int) $option['id'] ?>"><?= esc($option['name']) ?></option>
                                 <?php endforeach ?>
                             </select>
@@ -391,7 +418,7 @@ $extortionOptions = static fn (string $table): array => db_connect()->table($tab
                             <label class="form-label" for="ex-extortion_type_id">Tipo de extorsión</label>
                             <select id="ex-extortion_type_id" name="extortion_type_id">
                                 <option value="">—</option>
-                                <?php foreach ($extortionOptions('extortion_types') as $option) : ?>
+                                <?php foreach ($catalogOptions['extortion_types'] as $option) : ?>
                                     <option value="<?= (int) $option['id'] ?>"><?= esc($option['name']) ?></option>
                                 <?php endforeach ?>
                             </select>
@@ -404,7 +431,7 @@ $extortionOptions = static fn (string $table): array => db_connect()->table($tab
                             <label class="form-label" for="ex-identity_id">Identidad</label>
                             <select id="ex-identity_id" name="identity_id">
                                 <option value="">—</option>
-                                <?php foreach ($extortionOptions('identities') as $option) : ?>
+                                <?php foreach ($catalogOptions['identities'] as $option) : ?>
                                     <option value="<?= (int) $option['id'] ?>"><?= esc($option['name']) ?></option>
                                 <?php endforeach ?>
                             </select>
@@ -421,7 +448,7 @@ $extortionOptions = static fn (string $table): array => db_connect()->table($tab
                             <label class="form-label" for="ex-delivered_good_id">Bien entregado</label>
                             <select id="ex-delivered_good_id" name="delivered_good_id">
                                 <option value="">—</option>
-                                <?php foreach ($extortionOptions('delivered_goods') as $option) : ?>
+                                <?php foreach ($catalogOptions['delivered_goods'] as $option) : ?>
                                     <option value="<?= (int) $option['id'] ?>"><?= esc($option['name']) ?></option>
                                 <?php endforeach ?>
                             </select>
@@ -508,6 +535,21 @@ $extortionOptions = static fn (string $table): array => db_connect()->table($tab
     </div>
 </div>
 
+<div class="modal fade floating-modal" id="units-overview-modal" tabindex="-1" aria-hidden="true" data-bs-backdrop="false" data-bs-focus="false">
+    <div class="modal-dialog modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 class="modal-title">Unidades asignadas</h3>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <div class="text-secondary small mb-2">Actualizado: <span id="units-overview-updated">—</span> · se actualiza cada 5 segundos</div>
+                <ul class="nav nav-tabs" id="units-overview-tabs" role="tablist"></ul>
+                <div class="tab-content pt-3" id="units-overview-panes"></div>
+            </div>
+        </div>
+    </div>
+</div>
 <div class="modal fade floating-modal" id="linked-list-modal" tabindex="-1" aria-hidden="true" data-bs-backdrop="false" data-bs-focus="false">
     <div class="modal-dialog modal-dialog-scrollable">
         <div class="modal-content">
@@ -534,6 +576,32 @@ $extortionOptions = static fn (string $table): array => db_connect()->table($tab
         </div>
     </div>
 </div>
+<div class="modal fade floating-modal" id="divided-list-modal" tabindex="-1" aria-hidden="true" data-bs-backdrop="false" data-bs-focus="false">
+    <div class="modal-dialog modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 class="modal-title">Incidentes divididos <span class="text-secondary js-modal-folio"></span></h3>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <div class="table-responsive">
+                    <table id="divided-list-table" class="table table-vcenter table-hover card-table w-100">
+                        <thead>
+                            <tr>
+                                <th>Folio</th>
+                                <th>Corporación</th>
+                                <th>Origen</th>
+                                <th>Estado</th>
+                                <th>Fecha y hora</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
 
 <div class="modal fade floating-modal" id="injured-form-modal" tabindex="-1" aria-hidden="true" data-bs-backdrop="false" data-bs-focus="false">
     <div class="modal-dialog modal-dialog-scrollable">
@@ -546,7 +614,7 @@ $extortionOptions = static fn (string $table): array => db_connect()->table($tab
                 <form id="injured-form" autocomplete="off">
                     <?= csrf_field() ?>
                     <div class="row g-2">
-                        <?= view('incidents/_catalog_select', ['name' => 'cause_id', 'label' => 'Causa', 'table' => 'injury_causes', 'cols' => 'col-12 col-md-6']) ?>
+                        <?= view('incidents/_catalog_select', ['name' => 'cause_id', 'label' => 'Causa', 'options' => $catalogOptions['injury_causes'], 'cols' => 'col-12 col-md-6']) ?>
                         <div class="col-6 col-md-3">
                             <label class="form-check mt-4">
                                 <input class="form-check-input" type="checkbox" name="result_flag" value="1">
@@ -613,22 +681,22 @@ $extortionOptions = static fn (string $table): array => db_connect()->table($tab
                         </div>
 
                         <div class="col-12 mt-3"><h4 class="mb-0">Caso</h4></div>
-                        <?= view('incidents/_catalog_select', ['name' => 'person_type_id', 'label' => 'Tipo de persona', 'table' => 'person_types', 'cols' => 'col-12 col-md-6']) ?>
-                        <?= view('incidents/_catalog_select', ['name' => 'custody_id', 'label' => 'Custodia', 'table' => 'custodies', 'cols' => 'col-12 col-md-6']) ?>
-                        <?= view('incidents/_catalog_select', ['name' => 'weapon_id', 'label' => 'Arma', 'table' => 'weapons', 'cols' => 'col-12 col-md-6']) ?>
+                        <?= view('incidents/_catalog_select', ['name' => 'person_type_id', 'label' => 'Tipo de persona', 'options' => $catalogOptions['person_types'], 'cols' => 'col-12 col-md-6']) ?>
+                        <?= view('incidents/_catalog_select', ['name' => 'custody_id', 'label' => 'Custodia', 'options' => $catalogOptions['custodies'], 'cols' => 'col-12 col-md-6']) ?>
+                        <?= view('incidents/_catalog_select', ['name' => 'weapon_id', 'label' => 'Arma', 'options' => $catalogOptions['weapons'], 'cols' => 'col-12 col-md-6']) ?>
                         <div class="col-12 col-md-6">
                             <label class="form-label" for="inj-age">Edad</label>
                             <input type="text" inputmode="numeric" class="form-control" id="inj-age" name="age" maxlength="3" placeholder="0 a 120">
                         </div>
-                        <?= view('incidents/_catalog_select', ['name' => 'role_id', 'label' => 'Rol', 'table' => 'injury_roles', 'cols' => 'col-12 col-md-6']) ?>
-                        <?= view('incidents/_catalog_select', ['name' => 'injury_id', 'label' => 'Lesión', 'table' => 'injuries', 'cols' => 'col-12 col-md-6']) ?>
+                        <?= view('incidents/_catalog_select', ['name' => 'role_id', 'label' => 'Rol', 'options' => $catalogOptions['injury_roles'], 'cols' => 'col-12 col-md-6']) ?>
+                        <?= view('incidents/_catalog_select', ['name' => 'injury_id', 'label' => 'Lesión', 'options' => $catalogOptions['injuries'], 'cols' => 'col-12 col-md-6']) ?>
                         <div class="col-6 col-md-3">
                             <label class="form-check mt-4">
                                 <input class="form-check-input" type="checkbox" name="death_flag" value="1">
                                 <span class="form-check-label">Muerte</span>
                             </label>
                         </div>
-                        <?= view('incidents/_catalog_select', ['name' => 'illness_id', 'label' => 'Enfermedad', 'table' => 'illnesses', 'cols' => 'col-12 col-md-6']) ?>
+                        <?= view('incidents/_catalog_select', ['name' => 'illness_id', 'label' => 'Enfermedad', 'options' => $catalogOptions['illnesses'], 'cols' => 'col-12 col-md-6']) ?>
                         <div class="col-12 col-md-6">
                             <label class="form-label" for="inj-transfer">Traslado</label>
                             <input type="text" class="form-control" id="inj-transfer" name="transfer" maxlength="255">
@@ -738,7 +806,7 @@ $extortionOptions = static fn (string $table): array => db_connect()->table($tab
                             <label class="form-label" for="det-unit_id">Unidad</label>
                             <select id="det-unit_id" name="unit_id">
                                 <option value="">—</option>
-                                <?php foreach (db_connect()->table('units')->select('id, code, name')->orderBy('code', 'ASC')->get()->getResultArray() as $option) : ?>
+                                <?php foreach ($catalogOptions['units'] as $option) : ?>
                                     <option value="<?= (int) $option['id'] ?>"><?= esc($option['code']) ?> · <?= esc($option['name']) ?></option>
                                 <?php endforeach ?>
                             </select>
@@ -747,7 +815,7 @@ $extortionOptions = static fn (string $table): array => db_connect()->table($tab
                             <label class="form-label" for="det-officer_id">Oficial</label>
                             <select id="det-officer_id" name="officer_id">
                                 <option value="">—</option>
-                                <?php foreach (db_connect()->table('officers o')->select('o.id, o.first_name, o.paternal_surname, o.maternal_surname, o.charge, c.code AS corp', false)->join('corporations c', 'c.id = o.corporation_id')->orderBy('o.first_name', 'ASC')->get()->getResultArray() as $option) : ?>
+                                <?php foreach ($catalogOptions['officers'] as $option) : ?>
                                     <option value="<?= (int) $option['id'] ?>"><?= esc(trim($option['first_name'] . ' ' . $option['paternal_surname'] . ' ' . $option['maternal_surname'])) ?> · <?= esc($option['charge']) ?> (<?= esc($option['corp']) ?>)</option>
                                 <?php endforeach ?>
                             </select>
@@ -773,7 +841,7 @@ $extortionOptions = static fn (string $table): array => db_connect()->table($tab
                             <label class="form-label" for="det-age">Edad (calculada)</label>
                             <input type="text" class="form-control" id="det-age" readonly>
                         </div>
-                        <?= view('incidents/_catalog_select', ['name' => 'marital_status_id', 'label' => 'Estado civil', 'table' => 'marital_statuses', 'cols' => 'col-12 col-md-6']) ?>
+                        <?= view('incidents/_catalog_select', ['name' => 'marital_status_id', 'label' => 'Estado civil', 'options' => $catalogOptions['marital_statuses'], 'cols' => 'col-12 col-md-6']) ?>
                         <div class="col-12 col-md-6">
                             <label class="form-label" for="det-phone">Teléfono</label>
                             <input type="text" class="form-control" id="det-phone" name="phone" maxlength="20">
@@ -788,8 +856,8 @@ $extortionOptions = static fn (string $table): array => db_connect()->table($tab
                                 <span class="form-check-label">LGBT+</span>
                             </label>
                         </div>
-                        <?= view('incidents/_catalog_select', ['name' => 'schooling_id', 'label' => 'Escolaridad', 'table' => 'schooling_levels', 'cols' => 'col-12 col-md-6']) ?>
-                        <?= view('incidents/_catalog_select', ['name' => 'occupation_id', 'label' => 'Ocupación', 'table' => 'occupations', 'cols' => 'col-12 col-md-6']) ?>
+                        <?= view('incidents/_catalog_select', ['name' => 'schooling_id', 'label' => 'Escolaridad', 'options' => $catalogOptions['schooling_levels'], 'cols' => 'col-12 col-md-6']) ?>
+                        <?= view('incidents/_catalog_select', ['name' => 'occupation_id', 'label' => 'Ocupación', 'options' => $catalogOptions['occupations'], 'cols' => 'col-12 col-md-6']) ?>
                         <div class="col-12 col-md-6">
                             <label class="form-label" for="det-ine">INE</label>
                             <input type="text" class="form-control" id="det-ine" name="ine" maxlength="30">
@@ -838,7 +906,7 @@ $extortionOptions = static fn (string $table): array => db_connect()->table($tab
                         </div>
 
                         <div class="col-12 mt-3"><h4 class="mb-0">Lugar de origen del detenido</h4></div>
-                        <?= view('incidents/_catalog_select', ['name' => 'origin_country_id', 'label' => 'País', 'table' => 'countries', 'cols' => 'col-12 col-md-6']) ?>
+                        <?= view('incidents/_catalog_select', ['name' => 'origin_country_id', 'label' => 'País', 'options' => $catalogOptions['countries'], 'cols' => 'col-12 col-md-6']) ?>
                         <div class="col-12 col-md-6">
                             <label class="form-label" for="det-origin_state">Estado</label>
                             <input type="text" class="form-control" id="det-origin_state" name="origin_state" maxlength="120">
@@ -1579,6 +1647,201 @@ $extortionOptions = static fn (string $table): array => db_connect()->table($tab
             }
         });
 
+        // Unidades asignadas (coordinador): una pestaña por corporación con la tabla de sus unidades y si están
+        // asignadas ahora. Se consulta cada 5 s mientras el modal está abierto.
+        const unitsOverviewModal = document.getElementById('units-overview-modal');
+        const unitsOverviewTabs = document.getElementById('units-overview-tabs');
+        const unitsOverviewPanes = document.getElementById('units-overview-panes');
+        const unitsOverviewUpdated = document.getElementById('units-overview-updated');
+        const unitsOverviewUrl = '<?= url_to('incidents.units.status') ?>';
+        const unitsOverviewTables = new Map();
+        let unitsOverviewTimer = null;
+
+        function buildUnitsOverview(corporations) {
+            corporations.forEach((corporation, index) => {
+                const paneId = `units-pane-${corporation.id}`;
+
+                const item = document.createElement('li');
+                item.className = 'nav-item';
+                item.setAttribute('role', 'presentation');
+                const tabButton = document.createElement('button');
+                tabButton.className = `nav-link${index === 0 ? ' active' : ''}`;
+                tabButton.type = 'button';
+                tabButton.setAttribute('role', 'tab');
+                tabButton.dataset.bsToggle = 'tab';
+                tabButton.dataset.bsTarget = `#${paneId}`;
+                tabButton.textContent = corporation.code;
+                item.appendChild(tabButton);
+                unitsOverviewTabs.appendChild(item);
+
+                const pane = document.createElement('div');
+                pane.className = `tab-pane fade${index === 0 ? ' show active' : ''}`;
+                pane.id = paneId;
+                pane.setAttribute('role', 'tabpanel');
+                pane.innerHTML = '<div class="table-responsive"><table class="table table-vcenter table-hover w-100"><thead><tr>'
+                    + '<th>Unidad</th><th>Estado</th><th>Folio</th><th>Corporación del despacho</th><th>Inicio</th><th>Fin</th>'
+                    + '</tr></thead><tbody></tbody></table></div>';
+                unitsOverviewPanes.appendChild(pane);
+
+                unitsOverviewTables.set(corporation.id, new DataTable(pane.querySelector('table'), {
+                    data: [],
+                    createdRow: (tr, row) => {
+                        if (!row.ref) return;
+                        tr.className = 'js-unit-row';
+                        tr.style.cursor = 'pointer';
+                        tr.dataset.ref = row.ref;
+                        tr.dataset.folio = row.folio;
+                    },
+                    columns: [
+                        { data: 'label', render: DataTable.render.text() },
+                        {
+                            data: 'status',
+                            render: (value, type, row) => type === 'display'
+                                ? `<span class="badge ${row.busy ? 'bg-warning-lt' : 'bg-success-lt'}">${value}</span>`
+                                : value,
+                        },
+                        { data: 'folio', render: DataTable.render.text() },
+                        { data: 'corporation', render: DataTable.render.text() },
+                        { data: 'since', render: DataTable.render.text() },
+                        { data: 'until', render: DataTable.render.text() },
+                    ],
+                    order: [[0, 'asc']],
+                    pageLength: 10,
+                    lengthMenu: [10, 25, 50],
+                    language: {
+                        search: 'Buscar:',
+                        lengthMenu: 'Mostrar _MENU_ registros',
+                        info: 'Mostrando _START_ a _END_ de _TOTAL_ registros',
+                        infoEmpty: 'Mostrando 0 a 0 de 0 registros',
+                        infoFiltered: '(filtrado de _MAX_ registros)',
+                        zeroRecords: 'Sin unidades.',
+                        emptyTable: 'Esta corporación no tiene unidades.',
+                        paginate: { first: 'Primero', last: 'Último', next: 'Siguiente', previous: 'Anterior' },
+                    },
+                }));
+            });
+        }
+
+        async function loadUnitsOverview() {
+            try {
+                const response = await fetch(unitsOverviewUrl, { headers: { Accept: 'application/json' } });
+                if (!response.ok) throw new Error('status');
+                const data = await response.json();
+
+                if (unitsOverviewTables.size === 0) buildUnitsOverview(data.corporations);
+
+                data.corporations.forEach((corporation) => {
+                    const table = unitsOverviewTables.get(corporation.id);
+                    if (!table) return;
+
+                    table.clear();
+                    table.rows.add(corporation.units.map((unit) => ({
+                        label: `${unit.code} · ${unit.name}`,
+                        ref: unit.incident?.id ?? null,
+                        busy: unit.busy,
+                        status: unit.busy ? 'Asignada' : 'Disponible',
+                        folio: unit.incident?.folio ?? '—',
+                        corporation: unit.incident?.corporation ?? '—',
+                        since: unit.incident?.since ?? '—',
+                        until: unit.busy ? (unit.incident.until ?? 'Sin fin definido') : '—',
+                    })));
+                    table.draw(false);
+                });
+
+                unitsOverviewUpdated.textContent = data.generatedAt;
+            } catch (error) {
+                unitsOverviewUpdated.textContent = 'sin conexión (se reintenta)';
+            }
+        }
+
+        // Clic en una unidad asignada: abre (o selecciona) la pestaña del despacho que la tiene; el modal sigue abierto.
+        unitsOverviewPanes.addEventListener('click', (event) => {
+            const row = event.target.closest('.js-unit-row');
+            if (!row) return;
+
+            openTab({ id: row.dataset.ref, folio: row.dataset.folio }, true);
+        });
+
+        // Al cambiar de pestaña, la tabla recalcula sus columnas (estaba oculta al crearse).
+        unitsOverviewTabs.addEventListener('shown.bs.tab', (event) => {
+            const corporationId = Number(event.target.dataset.bsTarget.replace('#units-pane-', ''));
+            unitsOverviewTables.get(corporationId)?.columns.adjust();
+        });
+
+        unitsOverviewModal.addEventListener('shown.bs.modal', () => {
+            loadUnitsOverview();
+            unitsOverviewTimer = setInterval(loadUnitsOverview, 5000);
+        });
+
+        unitsOverviewModal.addEventListener('hidden.bs.modal', () => {
+            clearInterval(unitsOverviewTimer);
+            unitsOverviewTables.forEach((table) => table.destroy());
+            unitsOverviewTables.clear();
+            unitsOverviewTabs.innerHTML = '';
+            unitsOverviewPanes.innerHTML = '';
+            unitsOverviewUpdated.textContent = '—';
+        });
+        // Divididos: todos los hijos de despacho del incidente; clic en una fila abre su pestaña.
+        const dividedTable = new DataTable('#divided-list-table', {
+            data: [],
+            columns: [
+                { data: 'folio', render: DataTable.render.text() },
+                { data: 'corporation', render: DataTable.render.text() },
+                { data: 'origin', render: DataTable.render.text() },
+                { data: 'status', render: DataTable.render.text() },
+                { data: 'date', render: DataTable.render.text() },
+            ],
+            createdRow: (tr, row) => {
+                tr.className = 'js-divided-row';
+                tr.style.cursor = 'pointer';
+                tr.dataset.id = row.id;
+                tr.dataset.folio = row.folio;
+            },
+            order: [],
+            pageLength: 10,
+            lengthMenu: [10, 25, 50],
+            language: {
+                search: 'Buscar:',
+                lengthMenu: 'Mostrar _MENU_ registros',
+                info: 'Mostrando _START_ a _END_ de _TOTAL_ registros',
+                infoEmpty: 'Mostrando 0 a 0 de 0 registros',
+                infoFiltered: '(filtrado de _MAX_ registros)',
+                zeroRecords: 'Sin incidentes divididos.',
+                emptyTable: 'Sin incidentes divididos.',
+                paginate: { first: 'Primero', last: 'Último', next: 'Siguiente', previous: 'Anterior' },
+            },
+        });
+
+        let dividedIncidentId = null;
+
+        async function loadDividedList() {
+            dividedTable.clear().draw();
+
+            try {
+                const response = await fetch(`${incidentsUrl}/${dividedIncidentId}/divididos`, { headers: { Accept: 'application/json' } });
+                dividedTable.rows.add(await response.json());
+                dividedTable.draw();
+            } catch (error) {
+                alert('No se pudieron cargar los divididos. Revisa la conexión.');
+            }
+        }
+
+        document.getElementById('divided-list-table').addEventListener('click', (event) => {
+            const row = event.target.closest('.js-divided-row');
+            if (!row) return;
+
+            openTab({ id: row.dataset.id, folio: row.dataset.folio }, true);
+        });
+
+        document.getElementById('work-tab-content').addEventListener('click', async (event) => {
+            const list = event.target.closest('.js-divided-list');
+            if (!list) return;
+
+            const pane = list.closest('.tab-pane');
+            dividedIncidentId = pane.id.replace('pane-', '');
+            setFolioInModal('divided-list-modal', pane);
+            await loadDividedList();
+        });
         // Ligados: lista de los incidentes ligados con el de la pestaña.
         const linkedTable = new DataTable('#linked-list-table', {
             data: [],
@@ -1653,6 +1916,7 @@ $extortionOptions = static fn (string $table): array => db_connect()->table($tab
             if (isOpen('detained-list-modal')) loadDetainedList();
             if (isOpen('vehicle-list-modal')) loadVehicleList();
             if (isOpen('linked-list-modal')) loadLinkedList();
+            if (isOpen('divided-list-modal')) loadDividedList();
             if (isOpen('incident-search-modal')) runSearch();
 
             refreshLinkedIds();
@@ -1750,6 +2014,9 @@ $extortionOptions = static fn (string $table): array => db_connect()->table($tab
 
                 const counter = document.getElementById(`pane-${injuredIncidentId}`)?.querySelector('.js-injured-count');
                 if (counter) counter.value = String(data.count);
+
+                const deceased = document.getElementById(`pane-${injuredIncidentId}`)?.querySelector('.js-deceased-count');
+                if (deceased) deceased.value = String(data.deceased);
 
                 document.querySelector('#injured-form-modal .btn-close').click();
                 notify('Herido guardado.');
@@ -1986,6 +2253,175 @@ $extortionOptions = static fn (string $table): array => db_connect()->table($tab
             }
         });
 
+        // Corporación adicional: se agrega al incidente (borrador, o hijo al momento si es administrador en Pendiente).
+        document.getElementById('work-tab-content').addEventListener('click', async (event) => {
+            const add = event.target.closest('.js-request-add');
+            if (!add) return;
+
+            const pane = add.closest('.tab-pane');
+            const select = pane.querySelector('.js-request-corp');
+
+            if (!select.value) {
+                alert('Elige una corporación.');
+                return;
+            }
+
+            const body = new URLSearchParams({ corporation_id: select.value });
+            body.set(csrf.name, csrf.hash);
+            add.disabled = true;
+
+            try {
+                const response = await fetch(`${incidentsUrl}/${pane.id.replace('pane-', '')}/corporaciones`, {
+                    method: 'POST',
+                    headers: { Accept: 'application/json' },
+                    body,
+                });
+                const data = await response.json();
+                applyCsrf(data);
+
+                if (!response.ok || !data.ok) {
+                    alert(data.error || 'No se pudo agregar la corporación.');
+                    return;
+                }
+
+                notify(data.message);
+
+                // La pestaña se vuelve a abrir para mostrar la corporación agregada.
+                const folio = pane.querySelector('.h2')?.textContent.trim() ?? '';
+                closeTab(pane);
+                await openTab({ id: pane.id.replace('pane-', ''), folio }, true);
+            } catch (error) {
+                alert('Sin conexión: la corporación no se agregó. Vuelve a intentarlo.');
+            } finally {
+                add.disabled = false;
+            }
+        });
+
+        // Quitar una corporación adicional de borrador del incidente.
+        document.getElementById('work-tab-content').addEventListener('click', async (event) => {
+            const remove = event.target.closest('.js-request-remove');
+            if (!remove) return;
+
+            if (!confirm('¿Quitar esta corporación del incidente?')) return;
+
+            const pane = remove.closest('.tab-pane');
+            const incidentId = pane.id.replace('pane-', '');
+            const body = new URLSearchParams();
+            body.set(csrf.name, csrf.hash);
+            remove.disabled = true;
+
+            try {
+                const response = await fetch(`${incidentsUrl}/${incidentId}/corporaciones/${remove.dataset.id}/quitar`, {
+                    method: 'POST',
+                    headers: { Accept: 'application/json' },
+                    body,
+                });
+                const data = await response.json();
+                applyCsrf(data);
+
+                if (!response.ok || !data.ok) {
+                    alert(data.error || 'No se pudo quitar la corporación.');
+                    return;
+                }
+
+                notify(data.message);
+
+                // La pestaña se vuelve a abrir para mostrar la lista actualizada.
+                const folio = pane.querySelector('.h2')?.textContent.trim() ?? '';
+                closeTab(pane);
+                await openTab({ id: incidentId, folio }, true);
+            } catch (error) {
+                alert('Sin conexión: la corporación no se quitó. Vuelve a intentarlo.');
+            } finally {
+                remove.disabled = false;
+            }
+        });
+
+        // Cancelar o cerrar un despacho (hijo): con su motivo del catálogo; solo afecta a ese hijo.
+        document.getElementById('work-tab-content').addEventListener('click', async (event) => {
+            const button = event.target.closest('.js-dispatch-cancel, .js-dispatch-close');
+            if (!button) return;
+
+            const pane = button.closest('.tab-pane');
+            const isCancel = button.classList.contains('js-dispatch-cancel');
+            const select = pane.querySelector(isCancel ? '.js-dispatch-cancel-reason' : '.js-dispatch-close-reason');
+
+            if (!select || !select.value) {
+                alert(isCancel ? 'Elige el motivo de cancelación.' : 'Elige el motivo de cierre.');
+                return;
+            }
+
+            if (!confirm(isCancel ? '¿Cancelar este despacho? Solo afecta a esta corporación.' : '¿Cerrar este despacho?')) {
+                return;
+            }
+
+            const body = new URLSearchParams({ reason_id: select.value });
+            body.set(csrf.name, csrf.hash);
+            button.disabled = true;
+
+            try {
+                const response = await fetch(`${incidentsUrl}/${pane.id.replace('pane-', '')}/${isCancel ? 'cancelar' : 'cerrar'}`, {
+                    method: 'POST',
+                    headers: { Accept: 'application/json' },
+                    body,
+                });
+                const data = await response.json();
+                applyCsrf(data);
+
+                if (!response.ok || !data.ok) {
+                    alert(data.error || 'No se pudo completar la acción.');
+                    return;
+                }
+
+                notify(data.message);
+                refreshBoard();
+
+                // La pestaña se vuelve a abrir para mostrar el nuevo estado del despacho.
+                const folio = pane.querySelector('.h2')?.textContent.trim() ?? '';
+                closeTab(pane);
+                await openTab({ id: pane.id.replace('pane-', ''), folio }, true);
+            } catch (error) {
+                alert('Sin conexión: no se pudo completar la acción. Vuelve a intentarlo.');
+            } finally {
+                button.disabled = false;
+            }
+        });
+
+        // Unidades asignadas a un despacho (asignar, liberar, nota): se envían sin recargar; la pestaña se vuelve a abrir.
+        document.getElementById('work-tab-content').addEventListener('submit', async (event) => {
+            const form = event.target.closest('.js-dispatch-unit-form');
+            if (!form) return;
+
+            event.preventDefault();
+
+            const pane = form.closest('.tab-pane');
+            const submit = form.querySelector('button[type="submit"]');
+            const body = new FormData(form);
+            body.set(csrf.name, csrf.hash);
+
+            if (submit) submit.disabled = true;
+
+            try {
+                const response = await fetch(form.action, { method: 'POST', body, headers: { Accept: 'application/json' } });
+                const data = await response.json();
+                applyCsrf(data);
+
+                if (!response.ok || !data.ok) {
+                    alert(data.error || 'No se pudo completar la acción.');
+                    return;
+                }
+
+                notify(data.message);
+                const folio = pane.querySelector('.h2')?.textContent.trim() ?? '';
+                closeTab(pane);
+                await openTab({ id: pane.id.replace('pane-', ''), folio }, true);
+            } catch (error) {
+                alert('Sin conexión: no se pudo completar la acción. Vuelve a intentarlo.');
+            } finally {
+                if (submit) submit.disabled = false;
+            }
+        });
+
         const newButton = document.getElementById('new-incident');
 
         // El token CSRF cambia en cada envío: se actualiza en todas las pestañas abiertas.
@@ -2156,7 +2592,8 @@ $extortionOptions = static fn (string $table): array => db_connect()->table($tab
         // Solo las pestañas de solo lectura tienen botón para cerrarlas.
         const addCloseButton = (pane) => {
             const form = pane.querySelector('form[data-incident-form]');
-            if (!form || form.dataset.readonly !== '1') return;
+            // Las pestañas asignadas al despachador no se cierran: se mantienen abiertas.
+            if (!form || form.dataset.readonly !== '1' || form.dataset.assigned === '1') return;
 
             const item = tabsNav.querySelector(`a[href="#${pane.id}"]`)?.closest('li');
             if (!item || item.querySelector('.js-close-tab')) return;
@@ -2217,6 +2654,27 @@ $extortionOptions = static fn (string $table): array => db_connect()->table($tab
                 .catch(() => callback());
         };
 
+        // Campo de un formulario; si no está en esta versión de la pestaña (p. ej. solo en hijos), se usa un valor vacío.
+        const fieldOf = (form, name) => form.querySelector(`[name="${name}"]`) ?? { value: '', checked: false };
+
+        // Corporaciones de la matriz del tipo elegido: se actualiza al cambiar el tipo, sin recargar la pestaña.
+        const refreshMatrix = (pane, typeId) => {
+            const box = pane.querySelector('.js-matrix');
+            if (!box) return;
+
+            if (!typeId) {
+                box.innerHTML = '<div class="text-secondary small">Elige un tipo de incidente.</div>';
+                return;
+            }
+
+            fetchOptions(`${incidentsUrl}/options/matriz?type_id=${encodeURIComponent(typeId)}`, (names) => {
+                const list = Array.isArray(names) ? names : [];
+                box.innerHTML = list.length === 0
+                    ? '<div class="text-secondary small">Sin matriz para este tipo de incidente.</div>'
+                    : list.map((name) => `<span class="badge bg-blue-lt me-1 mb-1">${escapeHtml(name)}</span>`).join('');
+            });
+        };
+
         // Tipo y subtipo de una pestaña: búsqueda en servidor. El subtipo depende del tipo.
         const initForm = (pane) => {
             const form = pane.querySelector('form[data-incident-form]');
@@ -2257,6 +2715,7 @@ $extortionOptions = static fn (string $table): array => db_connect()->table($tab
                         subtypes.clearOptions();
                     }
                     lastType = value;
+                    refreshMatrix(pane, value);
                 },
             });
             lastType = types.getValue();
@@ -2269,13 +2728,26 @@ $extortionOptions = static fn (string $table): array => db_connect()->table($tab
                 searchField: ['text'],
             });
 
+            // Unidad a asignar en el despacho: lista con búsqueda.
+            pane.querySelectorAll('.js-unit-select').forEach((select) => new TomSelect(select, { maxItems: 1 }));
+
+            // Catálogos de la Corporación del incidente (servicio, zona, subzona, ZC): con búsqueda.
+            const corpCatalogs = {};
+            // Solo los hijos de despacho muestran estos catálogos: en el incidente base no existen.
+            ['service_id', 'zone_id', 'subzone_id', 'zc_id'].forEach((name) => {
+                const select = form.querySelector(`select[name="${name}"]`);
+                if (select) corpCatalogs[name] = new TomSelect(select, { maxItems: 1 });
+            });
+
             // Corporación: catálogo completo, con búsqueda dentro de la lista.
-            const corporations = new TomSelect(form.querySelector('select[name="corporation_id"]'), {
+            // El incidente base no tiene este selector (su corporación se pide con "Agregar corporación").
+            const corporationSelect = form.querySelector('select[name="corporation_id"]');
+            const corporations = corporationSelect ? new TomSelect(corporationSelect, {
                 maxItems: 1,
                 valueField: 'value',
                 labelField: 'text',
                 searchField: ['text'],
-            });
+            }) : null;
 
             const incidentId = pane.id.replace('pane-', '');
             // Cancelar folio: pide el motivo en un campo de texto y cambia el estado a Cancelado.
@@ -2340,7 +2812,7 @@ $extortionOptions = static fn (string $table): array => db_connect()->table($tab
                 const subtypeValue = subtypes.getValue() || null;
 
                 return {
-                    actual_at: form.querySelector('input[name="actual_at"]').value,
+                    actual_at: fieldOf(form, 'actual_at').value,
                     location: Object.fromEntries(locationFields.map((name) => [name, form.querySelector(`[name="${name}"]`)?.value ?? ''])),
                     reporter: Object.fromEntries(reporterFields.map((name) => [name, form.querySelector(`[name="${name}"]`)?.value ?? ''])),
                     priority: form.querySelector('input[name="priority"]:checked')?.value ?? null,
@@ -2349,13 +2821,16 @@ $extortionOptions = static fn (string $table): array => db_connect()->table($tab
                     incident_subtype_id: subtypeValue,
                     incident_subtype_label: subtypeValue ? (subtypes.options[subtypeValue]?.text ?? '') : '',
                     reception_mode_id: modes.getValue() || null,
-                    corporation_id: corporations.getValue() || null,
-                    relevant: form.querySelector('input[name="relevant"]').checked,
-                    reviewed: form.querySelector('input[name="reviewed"]').checked,
-                    happening: form.querySelector('input[name="happening"]').checked,
-                    notice_flag: form.querySelector('input[name="notice_flag"]').checked,
-                    dl_flag: form.querySelector('input[name="dl_flag"]').checked,
-                    cameras_flag: form.querySelector('input[name="cameras_flag"]').checked,
+                    corporation_id: corporations?.getValue() || null,
+                    catalogs: Object.fromEntries(Object.entries(corpCatalogs).map(([name, ts]) => [name, ts?.getValue() || null])),
+                    patrol_flag: fieldOf(form, 'patrol_flag').checked,
+                    corporation_notice: fieldOf(form, 'corporation_notice').value,
+                    relevant: fieldOf(form, 'relevant').checked,
+                    reviewed: fieldOf(form, 'reviewed').checked,
+                    happening: fieldOf(form, 'happening').checked,
+                    notice_flag: fieldOf(form, 'notice_flag').checked,
+                    dl_flag: fieldOf(form, 'dl_flag').checked,
+                    cameras_flag: fieldOf(form, 'cameras_flag').checked,
                     savedAt: new Date().toISOString(),
                 };
             };
@@ -2375,9 +2850,9 @@ $extortionOptions = static fn (string $table): array => db_connect()->table($tab
             ];
             // Ubicación: texto libre con sugerencias de Google Places, y mapa de Google siempre visible.
             // Sin Google (sin conexión o sin clave) el mapa se oculta y todo se captura a mano.
-            const locationInput = form.querySelector('input[name="location"]');
-            const latitudeInput = form.querySelector('input[name="latitude"]');
-            const longitudeInput = form.querySelector('input[name="longitude"]');
+            const locationInput = fieldOf(form, 'location');
+            const latitudeInput = fieldOf(form, 'latitude');
+            const longitudeInput = fieldOf(form, 'longitude');
             const suggestBox = pane.querySelector('.js-suggest');
             const mapBox = pane.querySelector('.js-map');
             const geoStatus = pane.querySelector('.js-geo-status');
@@ -2652,7 +3127,7 @@ $extortionOptions = static fn (string $table): array => db_connect()->table($tab
             if (draft) {
                 restoring = true;
 
-                form.querySelector('input[name="actual_at"]').value = draft.actual_at || '';
+                fieldOf(form, 'actual_at').value = draft.actual_at || '';
                 if (draft.location) {
                     locationFields.forEach((name) => {
                         const field = form.querySelector(`[name="${name}"]`);
@@ -2678,14 +3153,25 @@ $extortionOptions = static fn (string $table): array => db_connect()->table($tab
                     modes.setValue(String(draft.reception_mode_id), true);
                 }
                 if (draft.corporation_id) {
-                    corporations.setValue(String(draft.corporation_id), true);
+                    corporations?.setValue(String(draft.corporation_id), true);
                 }
-                form.querySelector('input[name="relevant"]').checked = !!draft.relevant;
-                form.querySelector('input[name="reviewed"]').checked = !!draft.reviewed;
-                form.querySelector('input[name="notice_flag"]').checked = !!draft.notice_flag;
-                form.querySelector('input[name="dl_flag"]').checked = !!draft.dl_flag;
-                form.querySelector('input[name="cameras_flag"]').checked = !!draft.cameras_flag;
-                form.querySelector('input[name="happening"]').checked = !!draft.happening;
+                if (draft.catalogs) {
+                    Object.entries(draft.catalogs).forEach(([name, value]) => {
+                        if (value && corpCatalogs[name]) corpCatalogs[name].setValue(String(value), true);
+                    });
+                }
+                if (draft.patrol_flag !== undefined) {
+                    fieldOf(form, 'patrol_flag').checked = !!draft.patrol_flag;
+                }
+                if (draft.corporation_notice !== undefined) {
+                    fieldOf(form, 'corporation_notice').value = draft.corporation_notice;
+                }
+                fieldOf(form, 'relevant').checked = !!draft.relevant;
+                fieldOf(form, 'reviewed').checked = !!draft.reviewed;
+                fieldOf(form, 'notice_flag').checked = !!draft.notice_flag;
+                fieldOf(form, 'dl_flag').checked = !!draft.dl_flag;
+                fieldOf(form, 'cameras_flag').checked = !!draft.cameras_flag;
+                fieldOf(form, 'happening').checked = !!draft.happening;
 
                 if (draft.incident_type_id) {
                     types.addOption({ value: String(draft.incident_type_id), text: draft.incident_type_label || String(draft.incident_type_id) });
@@ -2708,6 +3194,55 @@ $extortionOptions = static fn (string $table): array => db_connect()->table($tab
 
             form.addEventListener('submit', async (event) => {
                 event.preventDefault();
+
+                // Supervisor: guarda los cambios sin cambiar el estado ni cerrar la captura; el formulario sigue abierto.
+                if (form.dataset.supervise === '1') {
+                    const superviseButton = form.querySelector('button[type="submit"]');
+                    const superviseBody = new FormData(form);
+                    superviseBody.set(csrf.name, csrf.hash);
+                    superviseButton.disabled = true;
+
+                    try {
+                        const response = await fetch(form.action, { method: 'POST', body: superviseBody, headers: { Accept: 'application/json' } });
+                        const data = await response.json();
+                        applyCsrf(data);
+
+                        alertBox.innerHTML = response.ok
+                            ? `<div class="alert alert-success" role="alert">${escapeHtml(data.message)}</div>`
+                            : `<div class="alert alert-danger" role="alert">${escapeHtml(data.error)}</div>`;
+                        if (response.ok) notify('Cambios guardados.');
+                    } catch (error) {
+                        alertBox.innerHTML = '<div class="alert alert-danger" role="alert">No se pudo guardar (sin conexión o error inesperado).</div>';
+                    } finally {
+                        superviseButton.disabled = false;
+                    }
+
+                    return;
+                }
+                // Despachador asignado: guarda solo Corporación y Avisos (el incidente sigue Activo).
+                if (form.dataset.assigned === '1') {
+                    const dispatchButton = form.querySelector('button[type="submit"]');
+                    const dispatchBody = new FormData(form);
+                    dispatchBody.set(csrf.name, csrf.hash);
+                    dispatchButton.disabled = true;
+
+                    try {
+                        const response = await fetch(`${incidentsUrl}/${incidentId}/despacho`, { method: 'POST', body: dispatchBody, headers: { Accept: 'application/json' } });
+                        const data = await response.json();
+                        applyCsrf(data);
+
+                        alertBox.innerHTML = response.ok
+                            ? `<div class="alert alert-success" role="alert">${escapeHtml(data.message)}</div>`
+                            : `<div class="alert alert-danger" role="alert">${escapeHtml(data.error)}</div>`;
+                        if (response.ok) notify('Despacho guardado.');
+                    } catch (error) {
+                        alertBox.innerHTML = '<div class="alert alert-danger" role="alert">No se pudo guardar (sin conexión o error inesperado).</div>';
+                    } finally {
+                        dispatchButton.disabled = false;
+                    }
+
+                    return;
+                }
 
                 if (!confirm('¿Terminar la captura de este incidente? Quedará Pendiente.')) {
                     return;
@@ -2782,6 +3317,7 @@ $extortionOptions = static fn (string $table): array => db_connect()->table($tab
                 startTimer(pane);
                 addCloseButton(pane);
             } catch (error) {
+                console.error('No se pudo cargar la pestaña', error);
                 pane.innerHTML = '<div class="alert alert-danger" role="alert">No se pudo cargar el incidente.</div>';
             }
         };
@@ -2828,6 +3364,35 @@ $extortionOptions = static fn (string $table): array => db_connect()->table($tab
             }
         });
 
+        // Tomar asignación: el incidente Pendiente queda Activo y asignado a quien lo toma; su pestaña se abre sin botón de cerrar.
+        const canDispatch = <?= json_encode((bool) auth()->user()->can('incidents.dispatch')) ?>;
+
+        const takeIncident = async (id, folio) => {
+            try {
+                const body = new URLSearchParams();
+                body.set(csrf.name, csrf.hash);
+
+                const response = await fetch(`${incidentsUrl}/${id}/tomar`, { method: 'POST', headers: { Accept: 'application/json' }, body });
+                const data = await response.json();
+                applyCsrf(data);
+
+                if (!response.ok || !data.ok) {
+                    alert(data.error || 'No se pudo tomar la asignación.');
+                    return;
+                }
+
+                // Si la pestaña ya estaba abierta (en solo lectura), se vuelve a abrir en modo despacho.
+                const pane = document.getElementById(`pane-${id}`);
+                if (pane) closeTab(pane);
+
+                await openTab({ id, folio }, true);
+                notify('Asignación tomada.');
+                refreshBoard();
+            } catch (error) {
+                alert('Sin conexión: no se pudo tomar la asignación. Vuelve a intentarlo.');
+            }
+        };
+
         // Tablero: Capturando (abre la pestaña) y Pendiente (abre la ficha en otra pestaña).
         const boardUrl = '<?= site_url('incidents/board') ?>' + serviceQuery;
         const boardCapturing = document.getElementById('board-capturing');
@@ -2837,9 +3402,11 @@ $extortionOptions = static fn (string $table): array => db_connect()->table($tab
         // Color de cada fila según la prioridad: 1 rojo, 2 amarillo, 3 verde (colores claros de Tabler).
         const priorityColors = { 1: 'bg-red-lt', 2: 'bg-yellow-lt', 3: 'bg-green-lt' };
 
-        const boardRows = (tbody, rows, emptyText) => {
+        const boardRows = (tbody, rows, emptyText, withTake = false) => {
+            const showTake = withTake && canDispatch;
+
             if (rows.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="5" class="text-secondary">${escapeHtml(emptyText)}</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="${showTake ? 6 : 5}" class="text-secondary">${escapeHtml(emptyText)}</td></tr>`;
                 return;
             }
 
@@ -2850,12 +3417,13 @@ $extortionOptions = static fn (string $table): array => db_connect()->table($tab
                     <td>${escapeHtml(row.time)}</td>
                     <td>${escapeHtml(row.type)}</td>
                     <td>${row.priority ?? '—'}</td>
+                    ${showTake ? '<td><button type="button" class="btn btn-primary btn-sm js-take">Tomar asignación</button></td>' : ''}
                 </tr>`).join('');
         };
 
         const renderBoard = (data) => {
             boardRows(boardCapturing, data.capturing, 'No hay incidentes en captura.');
-            boardRows(boardPending, data.pending, 'No hay incidentes pendientes.');
+            boardRows(boardPending, data.pending, 'No hay incidentes pendientes.', true);
         };
 
         boardCapturing.addEventListener('click', (event) => {
@@ -2873,6 +3441,13 @@ $extortionOptions = static fn (string $table): array => db_connect()->table($tab
         });
 
         boardPending.addEventListener('click', (event) => {
+            const take = event.target.closest('.js-take');
+            if (take) {
+                const takeRow = take.closest('tr[data-id]');
+                takeIncident(takeRow.dataset.id, takeRow.dataset.folio);
+                return;
+            }
+
             const row = event.target.closest('tr[data-id]');
             if (!row) return;
 

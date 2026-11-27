@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace App\Models;
 
 use CodeIgniter\Model;
+use App\Models\Concerns\ScopedToDispatch;
 
 /**
  * Adjuntos de un incidente (tabla incident_attachments).
  */
 class IncidentAttachmentModel extends Model
 {
+    use ScopedToDispatch;
+
     protected $table          = 'incident_attachments';
     protected $primaryKey     = 'id';
     protected $returnType     = 'array';

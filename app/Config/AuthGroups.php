@@ -77,6 +77,11 @@ class AuthGroups extends ShieldAuthGroups
         'emergency_services.edit'   => 'Editar servicios de emergencia',
         'emergency_services.delete' => 'Eliminar servicios de emergencia',
 
+        'incidents.dispatch' => 'Tomar y despachar incidentes pendientes',
+        'incidents.supervise' => 'Editar cualquier incidente en cualquier estado (salvo el tipo)',
+        'incidents.assign_corporation' => 'Agregar corporaciones a incidentes pendientes (crea su despacho al momento)',
+        'incidents.units_overview' => 'Ver las unidades de todas las corporaciones y si están asignadas ahora',
+
         'officers.view'   => 'Ver oficiales',
         'officers.create' => 'Añadir oficiales',
         'officers.edit'   => 'Editar oficiales',

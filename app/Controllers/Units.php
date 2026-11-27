@@ -2,6 +2,8 @@
 
 namespace App\Controllers;
 
+use App\Models\CorporationModel;
+use App\Models\UnitModel;
 use CodeIgniter\Exceptions\PageNotFoundException;
 use CodeIgniter\HTTP\ResponseInterface;
 use RuntimeException;
@@ -16,15 +18,8 @@ class Units extends BaseController
     {
         $user = auth()->user();
 
-        $rows = db_connect()->table('units u')
-            ->select('u.id, u.code, u.name, c.code AS corporation_code, c.name AS corporation_name', false)
-            ->join('corporations c', 'c.id = u.corporation_id')
-            ->orderBy('c.code', 'ASC')
-            ->orderBy('u.consecutive', 'ASC')
-            ->get()->getResultArray();
-
         return view('units/index', [
-            'rows'      => $rows,
+            'rows'      => model(UnitModel::class)->listWithCorporation(),
             'canCreate' => $user->can('units.create'),
             'canEdit'   => $user->can('units.edit'),
             'canDelete' => $user->can('units.delete'),
@@ -51,9 +46,7 @@ class Units extends BaseController
             $error = 'Selecciona una corporación.';
         }
 
-        $corporation = $corporationId > 0
-            ? db_connect()->table('corporations')->where('id', $corporationId)->get()->getRowArray()
-            : null;
+        $corporation = $corporationId > 0 ? model(CorporationModel::class)->find($corporationId) : null;
 
         if ($error === null && $corporation === null) {
             $error = 'La corporación no existe.';
@@ -63,37 +56,15 @@ class Units extends BaseController
             return redirect()->back()->withInput()->with('error', $error);
         }
 
-        $db = db_connect();
-        $db->transStart();
-
-        // El consecutivo se calcula dentro de la transacción y bloqueando las filas de esa corporación.
-        $next = (int) $db->query(
-            'SELECT COALESCE(MAX(consecutive), 0) + 1 AS next FROM units WHERE corporation_id = ? FOR UPDATE',
-            [$corporationId],
-        )->getRow()->next;
-
-        $code = $corporation['code'] . '-' . str_pad((string) $next, 3, '0', STR_PAD_LEFT);
-        $now  = date('Y-m-d H:i:s');
-
-        $db->table('units')->insert([
-            'corporation_id' => $corporationId,
-            'consecutive'    => $next,
-            'code'           => $code,
-            'name'           => $name,
-            'created_at'     => $now,
-            'updated_at'     => $now,
-        ]);
-        $id = (int) $db->insertID();
-
-        $db->transComplete();
-
-        if (! $db->transStatus()) {
-            return redirect()->back()->withInput()->with('error', 'No se pudo crear la unidad. Intenta de nuevo.');
+        try {
+            $unit = model(UnitModel::class)->createForCorporation($corporation, $name);
+        } catch (RuntimeException $e) {
+            return redirect()->back()->withInput()->with('error', $e->getMessage());
         }
 
-        service('audit')->created('units', $id, ['code' => $code, 'name' => $name]);
+        service('audit')->created('units', $unit['id'], ['code' => $unit['code'], 'name' => $name]);
 
-        return redirect()->to(url_to('units'))->with('message', "Unidad {$code} creada.");
+        return redirect()->to(url_to('units'))->with('message', "Unidad {$unit['code']} creada.");
     }
 
     public function edit(int $id): string
@@ -119,7 +90,7 @@ class Units extends BaseController
             return redirect()->back()->withInput()->with('error', $error);
         }
 
-        db_connect()->table('units')->where('id', $id)->update(['name' => $name, 'updated_at' => date('Y-m-d H:i:s')]);
+        model(UnitModel::class)->update($id, ['name' => $name]);
 
         service('audit')->updated('units', $id, ['name' => $before['name']], ['name' => $name]);
 
@@ -130,7 +101,7 @@ class Units extends BaseController
     {
         $before = $this->findUnit($id);
 
-        db_connect()->table('units')->where('id', $id)->delete();
+        model(UnitModel::class)->delete($id);
 
         service('audit')->deleted('units', $id, ['code' => $before['code'], 'name' => $before['name']]);
 
@@ -147,7 +118,7 @@ class Units extends BaseController
      */
     private function corporations(): array
     {
-        return db_connect()->table('corporations')->select('id, code, name')->orderBy('code', 'ASC')->get()->getResultArray();
+        return model(CorporationModel::class)->select('id, code, name')->orderBy('code', 'ASC')->findAll();
     }
 
     /**
@@ -155,7 +126,6 @@ class Units extends BaseController
      */
     private function findUnit(int $id): array
     {
-        return db_connect()->table('units')->where('id', $id)->get()->getRowArray()
-            ?? throw PageNotFoundException::forPageNotFound();
+        return model(UnitModel::class)->find($id) ?? throw PageNotFoundException::forPageNotFound();
     }
 }

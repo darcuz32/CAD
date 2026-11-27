@@ -4,6 +4,9 @@ namespace App\Controllers;
 
 use App\Libraries\EmergencyScope;
 use App\Models\EmergencyServiceModel;
+use App\Models\CatalogModel;
+use App\Models\OfficerModel;
+use App\Models\UnitModel;
 
 class Home extends BaseController
 {
@@ -15,6 +18,7 @@ class Home extends BaseController
         return view('home', [
             'canCreateIncident' => auth()->user()->can('incidents.create') && $serviceId !== null,
             'serviceId'         => $serviceId,
+            'catalogOptions'    => $this->catalogOptions(),
         ]);
     }
 
@@ -32,4 +36,28 @@ class Home extends BaseController
 
         return $id > 0 && model(EmergencyServiceModel::class)->find($id) !== null ? $id : null;
     }
+
+    /**
+     * Opciones de los selectores de Inicio (catálogos de extorsiones, heridos, detenidos y corporación), por tabla.
+     *
+     * @return array<string, list<array<string, mixed>>>
+     */
+    private function catalogOptions(): array
+    {
+        $options = [];
+
+        foreach ([
+            'phone_types', 'contact_means', 'extortion_types', 'identities', 'delivered_goods',
+            'injury_causes', 'person_types', 'custodies', 'weapons', 'injury_roles', 'injuries', 'illnesses',
+            'marital_statuses', 'schooling_levels', 'occupations', 'countries',
+        ] as $table) {
+            $options[$table] = CatalogModel::forTable($table)->listOrdered();
+        }
+
+        $options['units']    = model(UnitModel::class)->forCorporation(null);
+        $options['officers'] = model(OfficerModel::class)->listForSelect();
+
+        return $options;
+    }
+
 }

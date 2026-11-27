@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace App\Models;
 
 use CodeIgniter\Model;
+use App\Models\Concerns\ScopedToDispatch;
 
 /**
  * Vehículos de un incidente (tabla vehicles).
  */
 class VehicleModel extends Model
 {
+    use ScopedToDispatch;
+
     protected $table          = 'vehicles';
     protected $primaryKey     = 'id';
     protected $returnType     = 'array';

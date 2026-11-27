@@ -29,20 +29,11 @@ class IncidentSubtypes extends BaseController
      */
     public function data(): ResponseInterface
     {
-        $builder = db_connect()->table('incident_subtypes s')
-            ->select('s.id, s.code, s.name, s.incident_type_id, s.created_at,
-                      t.code AS type_code, t.name AS type_name', false)
-            ->join('incident_types t', 't.id = s.incident_type_id');
-
-        // Optional filter by tipo de incidente (Tom Select on the list page).
+        // Filtro opcional por tipo de incidente (selector de la lista).
         $typeId = (int) $this->request->getGet('type_id');
 
-        if ($typeId > 0) {
-            $builder->where('s.incident_type_id', $typeId);
-        }
-
         $table = new DataTableServer(
-            $builder,
+            model(IncidentSubtypeModel::class)->dataTableQuery($typeId > 0 ? $typeId : null),
             columns: [
                 'id'         => 's.id',
                 'code'       => 's.code',
@@ -162,13 +153,7 @@ class IncidentSubtypes extends BaseController
             return 'El nombre es obligatorio (máximo 100 caracteres).';
         }
 
-        $query = model(IncidentSubtypeModel::class)->where('code', $input['code']);
-
-        if ($ignoreId !== null) {
-            $query->where('id !=', $ignoreId);
-        }
-
-        if ($query->countAllResults() > 0) {
+        if (model(IncidentSubtypeModel::class)->codeTaken($input['code'], $ignoreId)) {
             return 'Ya existe un subtipo de incidente con ese código.';
         }
 

@@ -79,8 +79,11 @@ class CreateAdmin extends BaseCommand
         $created = $users->findById($users->getInsertID());
         $created->activate();
 
+        // Sin roles, nadie podría gestionar los roles: el primer usuario recibe el rol superadmin.
+        service('rbac')->setUserAccess((int) $created->id, ['superadmin'], []);
+
         CLI::newLine();
-        CLI::write('Administrador inicial creado correctamente (activo).', 'green');
+        CLI::write('Superadministrador inicial creado correctamente (activo, rol superadmin).', 'green');
         CLI::write("Username: {$username}");
     }
 }

@@ -29,24 +29,13 @@ class Users extends BaseController
      */
     public function data(): ResponseInterface
     {
-        // Shield tables:
-        //   users              -> username, active (activation flag), created_at
-        //   auth_groups_users  -> one row per group a user belongs to
-        //   auth_logins        -> login history; success = 1 for successful logins
-        $groups = '(SELECT GROUP_CONCAT(g.`group` ORDER BY g.`group` SEPARATOR \', \')
-                      FROM auth_groups_users g WHERE g.user_id = u.id)';
-        $lastLogin = '(SELECT MAX(l.date) FROM auth_logins l
-                        WHERE l.user_id = u.id AND l.success = 1)';
-
-        $builder = db_connect()->table('users u')
-            ->select("u.id, u.username,
-                      {$groups} AS group_names,
-                      {$lastLogin} AS last_login,
-                      u.active, u.created_at", false)
-            ->where('u.deleted_at', null);
+        // Subconsultas de Shield (auth_groups_users, auth_logins), definidas en UserModel.
+        $model     = model(UserModel::class);
+        $groups    = $model->groupNamesSql();
+        $lastLogin = $model->lastLoginSql();
 
         $table = new DataTableServer(
-            $builder,
+            $model->dataTableQuery(),
             columns: [
                 'id'         => 'u.id',
                 'username'   => 'u.username',
@@ -86,6 +75,8 @@ class Users extends BaseController
             'action'    => url_to('users.create'),
             'services'  => $this->services(),
             'serviceId' => null,
+            'corporations' => $this->corporations(),
+            'corporationId' => null,
         ]);
     }
 
@@ -96,6 +87,7 @@ class Users extends BaseController
                 (string) $this->request->getPost('username'),
                 (string) $this->request->getPost('password'),
                 $this->serviceIdFromPost(),
+                $this->corporationIdFromPost(),
             );
         } catch (InvalidArgumentException | RuntimeException $e) {
             return redirect()->back()->withInput()->with('error', $e->getMessage());
@@ -120,6 +112,8 @@ class Users extends BaseController
             'action'    => url_to('users.update', $id),
             'services'  => $this->services(),
             'serviceId' => $this->userServiceId($id),
+            'corporations' => $this->corporations(),
+            'corporationId' => $this->userCorporationId($id),
         ]);
     }
 
@@ -133,6 +127,7 @@ class Users extends BaseController
                 $this->request->getPost('active') !== null,
                 (int) auth()->id(),
                 $this->serviceIdFromPost(),
+                $this->corporationIdFromPost(),
             );
         } catch (InvalidArgumentException | RuntimeException $e) {
             return redirect()->back()->withInput()->with('error', $e->getMessage());
@@ -220,10 +215,28 @@ class Users extends BaseController
         return model(\App\Models\EmergencyServiceModel::class)->orderBy('name', 'ASC')->findAll();
     }
 
+    private function corporationIdFromPost(): ?int
+    {
+        $id = (int) $this->request->getPost('corporation_id');
+
+        return $id > 0 ? $id : null;
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function corporations(): array
+    {
+        return model(\App\Models\CorporationModel::class)->listForSelect();
+    }
+
+    private function userCorporationId(int $id): ?int
+    {
+        return model(UserModel::class)->corporationIdOf($id);
+    }
+
     private function userServiceId(int $id): ?int
     {
-        $value = db_connect()->table('users')->select('emergency_service_id')->where('id', $id)->get()->getRow('emergency_service_id');
-
-        return $value === null ? null : (int) $value;
+        return model(UserModel::class)->serviceIdOf($id);
     }
 }

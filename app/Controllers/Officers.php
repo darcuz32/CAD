@@ -2,6 +2,8 @@
 
 namespace App\Controllers;
 
+use App\Models\CorporationModel;
+use App\Models\OfficerModel;
 use CodeIgniter\Exceptions\PageNotFoundException;
 use CodeIgniter\HTTP\ResponseInterface;
 
@@ -14,15 +16,8 @@ class Officers extends BaseController
     {
         $user = auth()->user();
 
-        $rows = db_connect()->table('officers o')
-            ->select('o.id, o.first_name, o.paternal_surname, o.maternal_surname, o.charge, c.code AS corporation_code, c.name AS corporation_name', false)
-            ->join('corporations c', 'c.id = o.corporation_id')
-            ->orderBy('c.code', 'ASC')
-            ->orderBy('o.paternal_surname', 'ASC')
-            ->get()->getResultArray();
-
         return view('officers/index', [
-            'rows'      => $rows,
+            'rows'      => model(OfficerModel::class)->listWithCorporation(),
             'canCreate' => $user->can('officers.create'),
             'canEdit'   => $user->can('officers.edit'),
             'canDelete' => $user->can('officers.delete'),
@@ -43,7 +38,7 @@ class Officers extends BaseController
         $input = $this->input();
         $error = $this->validateOfficer($input, true);
 
-        if ($error === null && db_connect()->table('corporations')->where('id', $input['corporation_id'])->countAllResults() === 0) {
+        if ($error === null && model(CorporationModel::class)->find($input['corporation_id']) === null) {
             $error = 'La corporación no existe.';
         }
 
@@ -51,9 +46,9 @@ class Officers extends BaseController
             return redirect()->back()->withInput()->with('error', $error);
         }
 
-        $now = date('Y-m-d H:i:s');
-        db_connect()->table('officers')->insert($input + ['created_at' => $now, 'updated_at' => $now]);
-        $id = (int) db_connect()->insertID();
+        $officers = model(OfficerModel::class);
+        $officers->insert($input);
+        $id = (int) $officers->getInsertID();
 
         service('audit')->created('officers', $id, $input);
 
@@ -81,7 +76,7 @@ class Officers extends BaseController
 
         // La corporación no cambia una vez asignada: el oficial sigue siendo de la misma.
         unset($input['corporation_id']);
-        db_connect()->table('officers')->where('id', $id)->update($input + ['updated_at' => date('Y-m-d H:i:s')]);
+        model(OfficerModel::class)->update($id, $input);
 
         service('audit')->updated('officers', $id, $before, $input);
 
@@ -91,14 +86,15 @@ class Officers extends BaseController
     public function delete(int $id): ResponseInterface
     {
         $before = $this->findOfficer($id);
+        $officers = model(OfficerModel::class);
 
         // Un oficial con detenidos registrados no se elimina.
-        if (db_connect()->table('detainees')->where('officer_id', $id)->countAllResults() > 0) {
+        if ($officers->hasDetainees($id)) {
             return redirect()->to(url_to('officers'))
                 ->with('error', 'No se puede eliminar: el oficial tiene detenidos registrados.');
         }
 
-        db_connect()->table('officers')->where('id', $id)->delete();
+        $officers->delete($id);
 
         service('audit')->deleted('officers', $id, $before);
 
@@ -150,7 +146,7 @@ class Officers extends BaseController
      */
     private function corporations(): array
     {
-        return db_connect()->table('corporations')->select('id, code, name')->orderBy('code', 'ASC')->get()->getResultArray();
+        return model(CorporationModel::class)->select('id, code, name')->orderBy('code', 'ASC')->findAll();
     }
 
     /**
@@ -158,7 +154,6 @@ class Officers extends BaseController
      */
     private function findOfficer(int $id): array
     {
-        return db_connect()->table('officers')->where('id', $id)->get()->getRowArray()
-            ?? throw PageNotFoundException::forPageNotFound();
+        return model(OfficerModel::class)->find($id) ?? throw PageNotFoundException::forPageNotFound();
     }
 }
