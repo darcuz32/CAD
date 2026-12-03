@@ -4,6 +4,7 @@ namespace App\Controllers;
 
 use App\Libraries\EmergencyScope;
 use App\Libraries\IncidentRef;
+use App\Models\CatalogModel;
 use App\Models\IncidentModel;
 use App\Models\VehicleModel;
 use CodeIgniter\Exceptions\PageNotFoundException;
@@ -17,7 +18,7 @@ use RuntimeException;
 class Vehicles extends BaseController
 {
     private const FIELDS = [
-        'plate', 'plate_state', 'vehicle_type', 'brand', 'model', 'year', 'color', 'serial_number', 'physical_description',
+        'plate', 'plate_state_id', 'vehicle_type_id', 'brand_id', 'model', 'year', 'color', 'serial_number', 'physical_description',
     ];
 
     /**
@@ -59,15 +60,83 @@ class Vehicles extends BaseController
 
         $or = static fn (?string $value): string => $value !== null && $value !== '' ? $value : '—';
 
-        return $this->response->setJSON(array_map(static fn (array $row): array => [
-            'id'      => (int) $row['id'],
-            'plate'   => $or($row['plate']),
-            'state'   => $or($row['plate_state']),
-            'vehicle' => trim(implode(' ', array_filter([$row['brand'], $row['model'], $row['year']]))) ?: '—',
-            'color'   => $or($row['color']),
-            'type'    => $or($row['vehicle_type']),
-            'date'    => region_datetime((string) $row['created_at'], 'd/m/Y H:i'),
-        ], $rows));
+        // Nombre del catálogo; si el registro es anterior a los catálogos, se usa el texto guardado.
+        $names = [];
+        $name  = static function (string $table, ?int $id, ?string $text) use (&$names): ?string {
+            if ($id !== null) {
+                $names[$table][$id] ??= CatalogModel::forTable($table)->find($id)['name'] ?? null;
+
+                return $names[$table][$id];
+            }
+
+            return $text;
+        };
+
+        return $this->response->setJSON(array_map(static function (array $row) use ($or, $name): array {
+            $brand = $name('vehicle_brands', $row['brand_id'] !== null ? (int) $row['brand_id'] : null, $row['brand']);
+
+            return [
+                'id'      => (int) $row['id'],
+                'plate'   => $or($row['plate']),
+                'state'   => $or($name('vehicle_plate_states', $row['plate_state_id'] !== null ? (int) $row['plate_state_id'] : null, $row['plate_state'])),
+                'vehicle' => trim(implode(' ', array_filter([$brand, $row['model'], $row['year']]))) ?: '—',
+                'color'   => $or($row['color']),
+                'type'    => $or($name('vehicle_types', $row['vehicle_type_id'] !== null ? (int) $row['vehicle_type_id'] : null, $row['vehicle_type'])),
+                'date'    => region_datetime((string) $row['created_at'], 'd/m/Y H:i'),
+            ];
+        }, $rows));
+    }
+
+    /**
+     * Valores de un vehículo para editarlo (GET incidentes/(id)/<sección>/(registro)).
+     */
+    public function show(string $id, int $recordId): ResponseInterface
+    {
+        $ref = IncidentRef::parse($id);
+        $this->findIncident($ref['base']);
+
+        $row    = service('incidentService')->visibleRecord(\App\Models\VehicleModel::class, $recordId, $ref['base'], $ref['dispatch']);
+        $values = array_intersect_key($row, array_flip(self::FIELDS));
+
+
+        return $this->response->setJSON($values);
+    }
+
+    /**
+     * Cambia un vehículo (POST incidentes/(id)/<sección>/(registro)/editar).
+     */
+    public function update(string $id, int $recordId): ResponseInterface
+    {
+        $ref = IncidentRef::parse($id);
+        $this->findIncident($ref['base']);
+
+        try {
+            service('incidentService')->updateVehicle($recordId, $ref['base'], array_combine(self::FIELDS, array_map(
+                fn (string $name): string => (string) $this->request->getPost($name),
+                self::FIELDS,
+            )), (int) auth()->id(), $ref['dispatch']);
+        } catch (InvalidArgumentException | RuntimeException $e) {
+            return $this->json(['ok' => false, 'error' => $e->getMessage()], 422);
+        }
+
+        return $this->json(['ok' => true, 'count' => $this->count($ref['base'], $ref['dispatch'])]);
+    }
+
+    /**
+     * Elimina un vehículo (POST incidentes/(id)/<sección>/(registro)/eliminar).
+     */
+    public function delete(string $id, int $recordId): ResponseInterface
+    {
+        $ref = IncidentRef::parse($id);
+        $this->findIncident($ref['base']);
+
+        try {
+            service('incidentService')->deleteVehicle($recordId, $ref['base'], (int) auth()->id(), $ref['dispatch']);
+        } catch (InvalidArgumentException | RuntimeException $e) {
+            return $this->json(['ok' => false, 'error' => $e->getMessage()], 422);
+        }
+
+        return $this->json(['ok' => true, 'count' => $this->count($ref['base'], $ref['dispatch'])]);
     }
 
     private function count(int $id, ?int $dispatch = null): int

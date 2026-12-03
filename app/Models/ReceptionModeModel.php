@@ -15,7 +15,7 @@ class ReceptionModeModel extends Model
     protected $table          = 'reception_modes';
     protected $primaryKey     = 'id';
     protected $returnType     = 'array';
-    protected $useSoftDeletes = false;
+    protected $useSoftDeletes = true;
     protected $allowedFields  = ['code', 'name'];
     protected $useTimestamps  = true;
     protected $dateFormat     = 'datetime';
@@ -27,7 +27,7 @@ class ReceptionModeModel extends Model
      */
     public function dataTableQuery(): BaseBuilder
     {
-        return $this->db->table($this->table)->select('id, code, name, created_at', false);
+        return $this->db->table($this->table)->where('deleted_at', null)->select('id, code, name, created_at', false);
     }
 
     /**

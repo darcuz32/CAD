@@ -15,7 +15,7 @@ class EmergencyServiceModel extends Model
     protected $table          = 'emergency_services';
     protected $primaryKey     = 'id';
     protected $returnType     = 'array';
-    protected $useSoftDeletes = false;
+    protected $useSoftDeletes = true;
     protected $allowedFields  = ['phone', 'name'];
     protected $useTimestamps  = true;
     protected $dateFormat     = 'datetime';
@@ -27,7 +27,7 @@ class EmergencyServiceModel extends Model
      */
     public function dataTableQuery(): BaseBuilder
     {
-        return $this->db->table($this->table)->select('id, phone, name, created_at', false);
+        return $this->db->table($this->table)->where('deleted_at', null)->select('id, phone, name, created_at', false);
     }
 
     /**

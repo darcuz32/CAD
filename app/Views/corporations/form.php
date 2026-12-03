@@ -27,6 +27,17 @@
                 <input type="text" class="form-control" id="name" name="name" required maxlength="100"
                        value="<?= esc(old('name', $corporation['name'] ?? '')) ?>">
             </div>
+            <?php foreach (['service_id' => 'Servicio', 'zone_id' => 'Zona', 'subzone_id' => 'Subzona', 'zc_id' => 'ZC'] as $field => $label) : ?>
+            <div class="mb-3">
+                <label class="form-label" for="<?= $field ?>"><?= esc($label) ?></label>
+                <select class="form-select" id="<?= $field ?>" name="<?= $field ?>">
+                    <option value="">—</option>
+                    <?php foreach ($catalogs[$field] as $option) : ?>
+                        <option value="<?= (int) $option['id'] ?>" <?= (int) old($field, $corporation[$field] ?? 0) === (int) $option['id'] ? 'selected' : '' ?>><?= esc($option['name']) ?></option>
+                    <?php endforeach ?>
+                </select>
+            </div>
+            <?php endforeach ?>
         </div>
         <div class="card-footer text-end">
             <a href="<?= url_to('corporations') ?>" class="btn btn-link">Volver</a>

@@ -77,6 +77,59 @@ class Detainees extends BaseController
         }, $rows));
     }
 
+    /**
+     * Valores de un detenido para editarlo (GET incidentes/(id)/<sección>/(registro)).
+     */
+    public function show(string $id, int $recordId): ResponseInterface
+    {
+        $ref = IncidentRef::parse($id);
+        $this->findIncident($ref['base']);
+
+        $row    = service('incidentService')->visibleRecord(\App\Models\DetainedModel::class, $recordId, $ref['base'], $ref['dispatch']);
+        $values = array_intersect_key($row, array_flip(self::FIELDS));
+
+            $values['occurred_at'] = $row['occurred_at'] !== null ? region_datetime((string) $row['occurred_at'], 'Y-m-d\TH:i') : '';
+
+        return $this->response->setJSON($values);
+    }
+
+    /**
+     * Cambia un detenido (POST incidentes/(id)/<sección>/(registro)/editar).
+     */
+    public function update(string $id, int $recordId): ResponseInterface
+    {
+        $ref = IncidentRef::parse($id);
+        $this->findIncident($ref['base']);
+
+        try {
+            service('incidentService')->updateDetained($recordId, $ref['base'], array_combine(self::FIELDS, array_map(
+                fn (string $name): string => (string) $this->request->getPost($name),
+                self::FIELDS,
+            )), (int) auth()->id(), $ref['dispatch']);
+        } catch (InvalidArgumentException | RuntimeException $e) {
+            return $this->json(['ok' => false, 'error' => $e->getMessage()], 422);
+        }
+
+        return $this->json(['ok' => true, 'count' => $this->count($ref['base'], $ref['dispatch'])]);
+    }
+
+    /**
+     * Elimina un detenido (POST incidentes/(id)/<sección>/(registro)/eliminar).
+     */
+    public function delete(string $id, int $recordId): ResponseInterface
+    {
+        $ref = IncidentRef::parse($id);
+        $this->findIncident($ref['base']);
+
+        try {
+            service('incidentService')->deleteDetained($recordId, $ref['base'], (int) auth()->id(), $ref['dispatch']);
+        } catch (InvalidArgumentException | RuntimeException $e) {
+            return $this->json(['ok' => false, 'error' => $e->getMessage()], 422);
+        }
+
+        return $this->json(['ok' => true, 'count' => $this->count($ref['base'], $ref['dispatch'])]);
+    }
+
     private function count(int $id, ?int $dispatch = null): int
     {
         return model(\App\Models\DetainedModel::class)->countVisible($id, $dispatch);

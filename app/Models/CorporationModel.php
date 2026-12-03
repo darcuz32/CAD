@@ -15,8 +15,8 @@ class CorporationModel extends Model
     protected $table          = 'corporations';
     protected $primaryKey     = 'id';
     protected $returnType     = 'array';
-    protected $useSoftDeletes = false;
-    protected $allowedFields  = ['code', 'name'];
+    protected $useSoftDeletes = true;
+    protected $allowedFields  = ['code', 'name', 'service_id', 'zone_id', 'subzone_id', 'zc_id'];
     protected $useTimestamps  = true;
     protected $dateFormat     = 'datetime';
     protected $createdField   = 'created_at';
@@ -37,7 +37,7 @@ class CorporationModel extends Model
      */
     public function dataTableQuery(): BaseBuilder
     {
-        return $this->db->table($this->table)->select('id, code, name, created_at', false);
+        return $this->db->table($this->table)->where('deleted_at', null)->select('id, code, name, created_at', false);
     }
 
     /**

@@ -14,7 +14,7 @@ class AuthGroupUserModel extends Model
     protected $table          = 'auth_groups_users';
     protected $primaryKey     = 'id';
     protected $returnType     = 'array';
-    protected $useSoftDeletes = false;
+    protected $useSoftDeletes = true;
     protected $allowedFields  = [];
     protected $useTimestamps  = false;
 
@@ -26,7 +26,7 @@ class AuthGroupUserModel extends Model
     public function rolesOfUser(int $userId): array
     {
         return array_column(
-            $this->db->table($this->table)->select('group')->where('user_id', $userId)->get()->getResultArray(),
+            $this->db->table($this->table)->where('deleted_at', null)->select('group')->where('user_id', $userId)->get()->getResultArray(),
             'group',
         );
     }
@@ -42,6 +42,7 @@ class AuthGroupUserModel extends Model
             'SELECT g.`group` AS name, COUNT(DISTINCT g.user_id) AS total
                FROM auth_groups_users g
                JOIN users u ON u.id = g.user_id AND u.deleted_at IS NULL
+              WHERE g.deleted_at IS NULL
               GROUP BY g.`group`',
         )->getResultArray();
 
@@ -59,7 +60,7 @@ class AuthGroupUserModel extends Model
      */
     public function otherActiveMembers(string $group, int $exceptUserId): int
     {
-        return $this->db->table($this->table . ' g')
+        return $this->db->table($this->table . ' g')->where('g.deleted_at', null)
             ->join('users u', 'u.id = g.user_id AND u.deleted_at IS NULL')
             ->where('g.group', $group)
             ->where('g.user_id !=', $exceptUserId)
@@ -68,7 +69,7 @@ class AuthGroupUserModel extends Model
 
     public function deleteForUser(int $userId): void
     {
-        $this->db->table($this->table)->where('user_id', $userId)->delete();
+        $this->db->table($this->table)->where('deleted_at', null)->where('user_id', $userId)->update(['deleted_at' => date('Y-m-d H:i:s')]);
     }
 
     public function insertMembership(int $userId, string $group, string $createdAt): void
@@ -81,6 +82,6 @@ class AuthGroupUserModel extends Model
      */
     public function deleteByGroup(string $group): void
     {
-        $this->db->table($this->table)->where('group', $group)->delete();
+        $this->db->table($this->table)->where('deleted_at', null)->where('group', $group)->update(['deleted_at' => date('Y-m-d H:i:s')]);
     }
 }

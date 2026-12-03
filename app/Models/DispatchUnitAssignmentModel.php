@@ -27,7 +27,7 @@ class DispatchUnitAssignmentModel extends Model
     public function listForDispatch(int $dispatchId): array
     {
         return $this->db->table('dispatch_unit_assignments a')
-            ->select('a.id, a.started_at, a.ends_at, u.code, u.name', false)
+            ->select('a.id, a.started_at, a.ends_at, a.arrived_at, u.code, u.name', false)
             ->join('units u', 'u.id = a.unit_id')
             ->where('a.dispatch_id', $dispatchId)
             ->orderBy('a.started_at', 'ASC')
@@ -44,7 +44,7 @@ class DispatchUnitAssignmentModel extends Model
     public function busyAt(string $nowUtc): array
     {
         return $this->db->table('dispatch_unit_assignments a')
-            ->select('a.unit_id, a.started_at, a.ends_at, d.id AS dispatch_id, d.folio AS dispatch_folio, d.corporation_id AS dispatch_corporation_id, dc.code AS dispatch_corporation_code', false)
+            ->select('a.id AS assignment_id, a.unit_id, a.started_at, a.ends_at, a.arrived_at, d.id AS dispatch_id, d.folio AS dispatch_folio, d.corporation_id AS dispatch_corporation_id, dc.code AS dispatch_corporation_code', false)
             ->join('incident_dispatches d', 'd.id = a.dispatch_id')
             ->join('corporations dc', 'dc.id = d.corporation_id')
             ->where('d.status', IncidentModel::STATUS_ACTIVE)
@@ -99,6 +99,14 @@ class DispatchUnitAssignmentModel extends Model
     public function endAssignment(int $id, string $endsAtUtc): void
     {
         $this->db->table($this->table)->where('id', $id)->update(['ends_at' => $endsAtUtc]);
+    }
+
+    /**
+     * Marca el momento en que la unidad llegó al lugar.
+     */
+    public function markArrived(int $id, string $arrivedAtUtc): void
+    {
+        $this->db->table($this->table)->where('id', $id)->update(['arrived_at' => $arrivedAtUtc]);
     }
 
 }

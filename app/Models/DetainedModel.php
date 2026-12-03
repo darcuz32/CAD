@@ -17,8 +17,9 @@ class DetainedModel extends Model
     protected $table          = 'detainees';
     protected $primaryKey     = 'id';
     protected $returnType     = 'array';
-    protected $useSoftDeletes = false;
+    protected $useSoftDeletes = true;
     protected $allowedFields  = [
+        'dispatch_id',
         'incident_id', 'first_name', 'paternal_surname', 'maternal_surname', 'unit_id', 'officer_id',
         'officer_name', 'officer_charge', 'occurred_at', 'sex', 'birth_date', 'age', 'marital_status_id', 'phone',
         'lgbt_flag', 'alias', 'schooling_id', 'occupation_id', 'ine', 'curp', 'tattoo_location', 'tattoo_description',

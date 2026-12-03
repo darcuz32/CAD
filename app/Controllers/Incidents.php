@@ -24,6 +24,10 @@ class Incidents extends BaseController
         'physical_description', 'clothing', 'last_seen', 'notes',
     ];
 
+    private const AGGRESSOR_FIELDS = [
+        'first_name', 'second_name', 'paternal_surname', 'maternal_surname', 'sex', 'age', 'notes',
+    ];
+
     private const REPORTER_FIELDS = [
         'reporter_first_name', 'reporter_second_name', 'reporter_paternal_surname', 'reporter_maternal_surname',
         'reporter_sex', 'reporter_age', 'reporter_phone', 'reporter_contact_phone', 'reporter_address',
@@ -59,30 +63,74 @@ class Incidents extends BaseController
         $userId   = (int) auth()->id();
         $baseId   = $ref['base'];
 
+        if (! $this->canViewRecord($base, $ref['row'])) {
+            throw PageNotFoundException::forPageNotFound();
+        }
+
+        // Quien abre un incidente que no creó queda registrado (búsqueda, ligados, divididos o tablero).
+        if ((int) $base['created_by'] !== $userId) {
+            service('audit')->log(
+                \App\Services\AuditService::ACTION_VIEW,
+                'incidents',
+                $baseId,
+                null,
+                [
+                    'ref'        => $id,
+                    'dispatch'   => $dispatch,
+                    'source'     => mb_substr(preg_replace('/[^a-z_]/', '', (string) $this->request->getGet('source')) ?? '', 0, 60) ?: 'desconocido',
+                    'created_by' => (int) $base['created_by'],
+                    'status'     => $incident['status'],
+                ],
+            );
+        }
+
         // Despachador asignado: el incidente está Activo y es suyo; puede modificar Corporación y Avisos.
         $dispatchEditable = $status === IncidentModel::STATUS_ACTIVE
             && (int) $incident['assigned_to'] === $userId
             && auth()->user()->can('incidents.dispatch');
 
         // Editable solo para quien creó el incidente, mientras esté en Capturando. Si no, es de solo lectura.
-        $editable = $status === IncidentModel::STATUS_CAPTURING && (int) $incident['created_by'] === $userId;
+        $isSupervisor = auth()->user()->can('incidents.supervise');
+        $editable = $status === IncidentModel::STATUS_CAPTURING && ((int) $incident['created_by'] === $userId || $isSupervisor) && auth()->user()->can('incidents.edit');
 
         // Supervisor: puede editar el incidente base en cualquier estado (no cancelado), salvo el tipo.
-        $supervisorEdit = $dispatch === null && ! $editable && $status !== IncidentModel::STATUS_CANCELLED && auth()->user()->can('incidents.supervise');
+        // En Pendiente no se edita nada; en Activo el supervisor guarda al cambiar cada dato (sin botón).
+        $supervisorEdit = $dispatch === null && ! $editable && ! in_array($status, [IncidentModel::STATUS_CANCELLED, IncidentModel::STATUS_PENDING, IncidentModel::STATUS_ACTIVE], true) && auth()->user()->can('incidents.supervise');
 
         // El supervisor también puede editar cualquier despacho (Corporación, Avisos y unidades).
         if (auth()->user()->can('incidents.supervise') && $dispatch !== null) {
-            $dispatchEditable = $status !== IncidentModel::STATUS_CANCELLED;
+            // Un hijo Pendiente no se edita (ni Rondín ni notificación) hasta que alguien lo toma.
+            $dispatchEditable = ! in_array($status, [IncidentModel::STATUS_CANCELLED, IncidentModel::STATUS_PENDING], true);
         }
+
+        // Incidente Activo asignado a quien consulta: sus datos base se editan y guardan al cambiar cada dato.
+        $activeEditable = $dispatch === null && $status === IncidentModel::STATUS_ACTIVE
+            && ((int) $incident['assigned_to'] === $userId || auth()->user()->can('incidents.supervise'));
 
         $notCancelled = $status !== IncidentModel::STATUS_CANCELLED;
         $canEdit      = $notCancelled && auth()->user()->can('incidents.edit');
-        $canRequest   = $dispatch === null && $canEdit && ($status === IncidentModel::STATUS_CAPTURING
-            || ($status === IncidentModel::STATUS_PENDING && auth()->user()->can('incidents.assign_corporation')));
+        // Avisos: Pendiente nunca; captura, creador o supervisor; Activo, despachador asignado o supervisor.
+        // Avisos: el operador que captura no los modifica. Los edita el supervisor (salvo Pendiente y cancelado)
+        // y el despachador asignado de un incidente o despacho Activo.
+        $closedView = ($dispatch === null ? $this->derivedBaseStatus($base) : $status) === IncidentModel::STATUS_CLOSED;
+        $avisosAllowed = $notCancelled && $status !== IncidentModel::STATUS_PENDING && ($isSupervisor
+            || ($status === IncidentModel::STATUS_ACTIVE && (int) $incident['assigned_to'] === $userId && auth()->user()->can('incidents.dispatch')));
+
+        // Agregar corporaciones: solo mientras se captura (en Pendiente no se agrega nada).
+        $canRequest   = $dispatch === null && $canEdit && $status === IncidentModel::STATUS_CAPTURING;
 
         $notes = model(\App\Models\IncidentNoteModel::class)->listVisible($baseId, $dispatch);
 
         $requests = $this->requestRows($baseId);
+
+        // Tiempo en Pendiente: desde que el base terminó la captura, o desde que se creó el hijo de despacho.
+        $pendingAt = null;
+
+        if ($status === IncidentModel::STATUS_PENDING) {
+            $pendingAt = $dispatch !== null
+                ? (model(\App\Models\IncidentDispatchModel::class)->find($dispatch)['created_at'] ?? null)
+                : ($base['pending_at'] ?? null);
+        }
 
         // Corporaciones que se pueden agregar: no las de la matriz del tipo ni las ya agregadas.
         $matrixIds  = $base['incident_type_id'] ? model(\App\Models\AttentionMatrixModel::class)->corporationIdsFor((int) $base['incident_type_id']) : [];
@@ -100,37 +148,60 @@ class Incidents extends BaseController
             'editable'         => $editable || $supervisorEdit,
             'creatorEditable'  => $editable,
             'supervisorEdit'   => $supervisorEdit,
-            'canCancel'        => $editable && auth()->user()->can('incidents.cancel'),
+            // Cancelar: solo en Activo, para el despachador responsable, supervisor o superadmin.
+            'canCancel'        => $dispatch === null && $status === IncidentModel::STATUS_ACTIVE
+                && ($isSupervisor || (int) $incident['assigned_to'] === $userId) && auth()->user()->can('incidents.cancel'),
             'dispatchEditable' => $dispatchEditable,
+            'pendingSince'     => $this->sinceEpoch($pendingAt),
+            // Aviso de incidente tomado: lo ven el despachador que lo tomó, supervisor y superadmin.
+            'takenBy'          => ($incident['assigned_to'] !== null && $status === IncidentModel::STATUS_ACTIVE
+                && ((int) $incident['assigned_to'] === $userId || $isSupervisor))
+                ? (string) (model(\App\Models\UserModel::class)->find((int) $incident['assigned_to'])?->username ?? '')
+                : null,
+            'activeEditable'   => $activeEditable,
             'corporations'     => $requestable,
             'matrix'           => $this->matrixNames((int) $base['incident_type_id']),
             'requests'         => $requests,
             'canRequest'       => $canRequest,
             'missingCount'     => $this->countScoped(\App\Models\MissingPersonModel::class, $baseId, $dispatch),
-            'canMissing'       => $canEdit,
+            'canMissing'       => $avisosAllowed,
+            'aggressorCount'   => $this->countScoped(\App\Models\AggressorModel::class, $baseId, $dispatch),
+            'canAggressor'     => $avisosAllowed,
             'attachmentCount'  => $this->countScoped(\App\Models\IncidentAttachmentModel::class, $baseId, $dispatch),
-            'canAttach'        => $canEdit,
+            'canAttach'        => $avisosAllowed,
             'extortionCount'   => $this->countScoped(\App\Models\ExtortionModel::class, $baseId, $dispatch),
-            'canExtortion'     => $canEdit,
+            'canExtortion'     => $avisosAllowed,
             'linkedCount'      => $this->linkedCount($baseId),
             // En un hijo, Divididos muestra su incidente padre (una sola fila).
             'dividedCount'     => $dispatch === null ? model(\App\Models\IncidentDispatchModel::class)->countForBase($baseId) : 1,
             'injuredCount'     => $this->countScoped(\App\Models\InjuredModel::class, $baseId, $dispatch),
             'deceasedCount'    => $this->countScoped(\App\Models\InjuredModel::class, $baseId, $dispatch, ['death_flag' => 1]),
-            'canInjured'       => $canEdit,
+            'canInjured'       => $avisosAllowed,
             'detainedCount'    => $this->countScoped(\App\Models\DetainedModel::class, $baseId, $dispatch),
-            'canDetained'      => $canEdit,
+            'canDetained'      => $avisosAllowed,
             'vehicleCount'     => $this->countScoped(\App\Models\VehicleModel::class, $baseId, $dispatch),
-            'canVehicle'       => $canEdit,
-            'corpLists'        => [
-                'service_id' => \App\Models\CatalogModel::forTable('incident_services')->listOrdered(),
-                'zone_id'    => \App\Models\CatalogModel::forTable('zones')->listOrdered(),
-                'subzone_id' => \App\Models\CatalogModel::forTable('subzones')->listOrdered(),
-                'zc_id'      => \App\Models\CatalogModel::forTable('zc_codes')->listOrdered(),
-            ],
+            'canVehicle'       => $avisosAllowed,
+            'stolenCount'      => $this->countScoped(\App\Models\StolenVehicleModel::class, $baseId, $dispatch),
+            'canStolen'        => $avisosAllowed,
+            'corpCatalog'      => $this->corporationCatalog($incident['corporation_id'] ?? null),
             'cancelReasonName' => $incident['cancel_reason_id'] ? (\App\Models\CatalogModel::forTable('cancel_reasons')->find((int) $incident['cancel_reason_id'])['name'] ?? null) : '',
             'closeReasonName'  => $incident['close_reason_id'] ? (\App\Models\CatalogModel::forTable('close_reasons')->find((int) $incident['close_reason_id'])['name'] ?? null) : '',
-            'canNote'          => $canEdit,
+            // Notas: operador y supervisor en el incidente base (no cancelado); en un hijo, las mismas reglas del servidor.
+            'creatorName'      => (string) (model(\App\Models\UserModel::class)->find((int) $incident['created_by'])?->username ?? ''),
+            'assignedAt'       => $incident['assigned_at'] ? region_datetime((string) $incident['assigned_at'], 'd/m/Y H:i') : '',
+            'assignedName'     => $incident['assigned_to'] !== null ? (string) (model(\App\Models\UserModel::class)->find((int) $incident['assigned_to'])?->username ?? '') : '',
+            'duplicateOfFolio' => (string) (model(IncidentModel::class)->find((int) ($base['duplicate_of_id'] ?? 0))['folio'] ?? ''),
+            'canViewLists'     => $editable || $dispatchEditable || $canRequest || ($dispatch === null
+                ? IncidentModel::derivedStatus($incident['status'], model(\App\Models\IncidentDispatchModel::class)->statusesByBase([$baseId])[$baseId] ?? []) === IncidentModel::STATUS_CLOSED
+                : $incident['status'] === IncidentModel::STATUS_CLOSED),
+            'headerStatus'     => $dispatch === null ? IncidentModel::derivedStatus($incident['status'], model(\App\Models\IncidentDispatchModel::class)->statusesByBase([$baseId])[$baseId] ?? []) : $incident['status'],
+            'canAudit'         => auth()->user()->inGroup('supervisor', 'superadmin'),
+            'canFormats'       => $isSupervisor || ($incident['assigned_to'] !== null && (int) $incident['assigned_to'] === $userId),
+            'canNote'          => $status !== IncidentModel::STATUS_CANCELLED && ! ($closedView && ! $isSupervisor) && ($status === IncidentModel::STATUS_PENDING
+                ? $isSupervisor
+                : ($dispatch === null
+                    ? ($editable || $isSupervisor || auth()->user()->inGroup('operador', 'supervisor'))
+                    : ($isSupervisor || $dispatchEditable))),
             'notes'            => $notes,
             'incident'         => $incident,
             'type'             => $base['incident_type_id'] ? model(IncidentTypeModel::class)->find((int) $base['incident_type_id']) : null,
@@ -138,16 +209,18 @@ class Incidents extends BaseController
             'statuses'         => IncidentModel::STATUSES,
             // Cancelar o cerrar un despacho: solo para el hijo, con su motivo del catálogo.
             'isDispatchChild'  => $dispatch !== null,
-            'dispatchCancelable' => $dispatch !== null && in_array($status, [IncidentModel::STATUS_PENDING, IncidentModel::STATUS_ACTIVE], true)
-                && auth()->user()->can('incidents.cancel'),
+            'dispatchCancelable' => $dispatch !== null && $status === IncidentModel::STATUS_ACTIVE
+                && ($isSupervisor || (int) $incident['assigned_to'] === $userId) && auth()->user()->can('incidents.cancel'),
             'dispatchClosable' => $dispatchEditable,
             'cancelReasons'    => \App\Models\CatalogModel::forTable('cancel_reasons')->listOrdered(),
             'closeReasons'     => \App\Models\CatalogModel::forTable('close_reasons')->listOrdered(),
             // Unidades asignadas (solo en los hijos de despacho).
             'unitAssignments'  => $this->unitAssignmentsFor($dispatch),
+            // Apoyo psicológico: texto del incidente base; lo edita solo operador o supervisor (no en Pendiente).
+            'supportText'      => (string) ($base['psychological_support'] ?? ''),
+            'canEditSupport'   => auth()->user()->inGroup('operador', 'supervisor') && $base['status'] !== IncidentModel::STATUS_PENDING && ! ($closedView && ! $isSupervisor),
             // Un hijo de despacho solo recibe unidades de su corporación.
             'units'            => $this->unitOptionsFor($dispatch),
-            'defaultStart'     => region_datetime(gmdate('Y-m-d H:i:s'), 'Y-m-d\TH:i'),
             'canAssignUnits'   => $dispatchEditable,
         ]);
     }
@@ -180,15 +253,14 @@ class Incidents extends BaseController
                     : (string) $this->request->getPost($name),
                 self::LOCATION_FIELDS,
             )),
-            'service_id'          => (string) $this->request->getPost('service_id') === '' ? null : (int) $this->request->getPost('service_id'),
-            'zone_id'             => (string) $this->request->getPost('zone_id') === '' ? null : (int) $this->request->getPost('zone_id'),
-            'subzone_id'          => (string) $this->request->getPost('subzone_id') === '' ? null : (int) $this->request->getPost('subzone_id'),
-            'zc_id'               => (string) $this->request->getPost('zc_id') === '' ? null : (int) $this->request->getPost('zc_id'),
             'patrol_flag'         => $this->request->getPost('patrol_flag') !== null,
             'corporation_notice'  => (string) $this->request->getPost('corporation_notice'),
             'notice_flag'         => $this->request->getPost('notice_flag') !== null,
             'dl_flag'             => $this->request->getPost('dl_flag') !== null,
             'cameras_flag'        => $this->request->getPost('cameras_flag') !== null,
+            'pel_flag'        => $this->request->getPost('pel_flag') !== null,
+            'avper_flag'        => $this->request->getPost('avper_flag') !== null,
+            'avtel_flag'        => $this->request->getPost('avtel_flag') !== null,
             'corporation_id'      => (string) $this->request->getPost('corporation_id') === '' ? null : (int) $this->request->getPost('corporation_id'),
             'reporter'            => array_combine(self::REPORTER_FIELDS, array_map(
                 fn (string $name): string => trim((string) $this->request->getPost($name)),
@@ -199,12 +271,17 @@ class Incidents extends BaseController
         // Quien no captura el incidente (y tiene el permiso supervisor) lo edita con el camino de supervisión.
         $userId           = (int) auth()->id();
         $current          = model(IncidentModel::class)->find($id);
-        $creatorCapturing = $current !== null && $current['status'] === IncidentModel::STATUS_CAPTURING && (int) $current['created_by'] === $userId;
+        $creatorCapturing = $current !== null && $current['status'] === IncidentModel::STATUS_CAPTURING
+            && ((int) $current['created_by'] === $userId || auth()->user()->can('incidents.supervise'));
         $supervising     = ! $creatorCapturing && auth()->user()->can('incidents.supervise');
+
+        $activeBase = $current !== null && $current['status'] === IncidentModel::STATUS_ACTIVE && (int) $current['assigned_to'] === $userId;
 
         try {
             if ($supervising) {
                 service('incidentService')->superviseSave($id, $input, $userId);
+            } elseif ($activeBase) {
+                service('incidentService')->saveActiveBase($id, $input, $userId);
             } else {
                 service('incidentService')->save($id, $input, $userId);
             }
@@ -212,7 +289,7 @@ class Incidents extends BaseController
             return $this->json(['ok' => false, 'error' => $e->getMessage()], 422);
         }
 
-        if ($supervising) {
+        if ($supervising || $activeBase) {
             return $this->json(['ok' => true, 'message' => 'Cambios guardados.']);
         }
 
@@ -238,7 +315,13 @@ class Incidents extends BaseController
         // Un hijo de despacho se cancela con su motivo del catálogo; solo cambia ese hijo.
         if ($ref['dispatch'] !== null) {
             try {
-                service('incidentService')->cancelDispatch($ref['dispatch'], (int) $this->request->getPost('reason_id'), (int) auth()->id());
+                $duplicate = (string) $this->request->getPost('duplicate_of');
+                service('incidentService')->cancelDispatch(
+                    $ref['dispatch'],
+                    (int) $this->request->getPost('reason_id'),
+                    (int) auth()->id(),
+                    $duplicate === '' ? null : (int) $duplicate,
+                );
             } catch (InvalidArgumentException | RuntimeException $e) {
                 return $this->json(['ok' => false, 'error' => $e->getMessage()], 422);
             }
@@ -247,7 +330,13 @@ class Incidents extends BaseController
         }
 
         try {
-            service('incidentService')->cancel($ref['base'], (string) $this->request->getPost('reason'), (int) auth()->id());
+            $duplicate = (string) $this->request->getPost('duplicate_of');
+            service('incidentService')->cancel(
+                $ref['base'],
+                (int) $this->request->getPost('reason_id'),
+                $duplicate === '' ? null : (int) $duplicate,
+                (int) auth()->id(),
+            );
         } catch (InvalidArgumentException | RuntimeException $e) {
             return $this->json(['ok' => false, 'error' => $e->getMessage()], 422);
         }
@@ -291,15 +380,14 @@ class Incidents extends BaseController
 
         $input = [
             'corporation_id'     => (string) $this->request->getPost('corporation_id'),
-            'service_id'         => (string) $this->request->getPost('service_id'),
-            'zone_id'            => (string) $this->request->getPost('zone_id'),
-            'subzone_id'         => (string) $this->request->getPost('subzone_id'),
-            'zc_id'              => (string) $this->request->getPost('zc_id'),
             'corporation_notice' => (string) $this->request->getPost('corporation_notice'),
             'patrol_flag'        => $this->request->getPost('patrol_flag') !== null,
             'notice_flag'        => $this->request->getPost('notice_flag') !== null,
             'dl_flag'            => $this->request->getPost('dl_flag') !== null,
             'cameras_flag'       => $this->request->getPost('cameras_flag') !== null,
+            'pel_flag'       => $this->request->getPost('pel_flag') !== null,
+            'avper_flag'       => $this->request->getPost('avper_flag') !== null,
+            'avtel_flag'       => $this->request->getPost('avtel_flag') !== null,
         ];
 
         try {
@@ -358,7 +446,24 @@ class Incidents extends BaseController
     }
 
     /**
-     * Asigna una unidad a un hijo de despacho (POST incidentes/(ref)/unidades): unit_id, starts_at, ends_at (opcional).
+     * Guarda el apoyo psicológico del incidente (POST incidentes/(ref)/apoyo).
+     */
+    public function saveSupport(string $id): ResponseInterface
+    {
+        $ref = IncidentRef::parse($id);
+        $this->findIncident($ref['base']);
+
+        try {
+            service('incidentService')->saveSupport($ref['base'], (string) $this->request->getPost('support'), (int) auth()->id());
+        } catch (InvalidArgumentException | RuntimeException $e) {
+            return $this->json(['ok' => false, 'error' => $e->getMessage()], 422);
+        }
+
+        return $this->json(['ok' => true, 'message' => 'Apoyo psicológico guardado.']);
+    }
+
+    /**
+     * Asigna una unidad a un hijo de despacho (POST incidentes/(ref)/unidades): unit_id. Inicio = ahora; fin = al terminarla.
      */
     public function assignUnit(string $id): ResponseInterface
     {
@@ -373,8 +478,8 @@ class Incidents extends BaseController
             service('incidentService')->assignUnit(
                 $ref['dispatch'],
                 (int) $this->request->getPost('unit_id'),
-                (string) $this->request->getPost('starts_at'),
-                (string) $this->request->getPost('ends_at'),
+                null,
+                '',
                 (int) auth()->id(),
             );
         } catch (InvalidArgumentException | RuntimeException $e) {
@@ -402,6 +507,23 @@ class Incidents extends BaseController
     }
 
     /**
+     * Marca que la unidad llegó al lugar (POST incidentes/(ref)/unidades/(asignación)/llegada).
+     */
+    public function arriveUnit(string $id, int $assignmentId): ResponseInterface
+    {
+        $ref = IncidentRef::parse($id);
+        $this->findIncident($ref['base']);
+
+        try {
+            service('incidentService')->markUnitArrived((int) $ref['dispatch'], $assignmentId, (int) auth()->id());
+        } catch (InvalidArgumentException | RuntimeException $e) {
+            return $this->json(['ok' => false, 'error' => $e->getMessage()], 422);
+        }
+
+        return $this->json(['ok' => true, 'message' => 'Unidad marcada como llegada al lugar.']);
+    }
+
+    /**
      * Agrega una nota a una asignación de unidad (POST incidentes/(ref)/unidades/(asignación)/notas).
      */
     public function noteUnit(string $id, int $assignmentId): ResponseInterface
@@ -415,7 +537,7 @@ class Incidents extends BaseController
             return $this->json(['ok' => false, 'error' => $e->getMessage()], 422);
         }
 
-        return $this->json(['ok' => true, 'message' => 'Nota agregada a la asignación.']);
+        return $this->json(['ok' => true, 'message' => 'Nota guardada en la asignación.']);
     }
 
     /**
@@ -450,6 +572,8 @@ class Incidents extends BaseController
                     'corporation' => $assignment['dispatch_corporation_code'],
                     'since'       => region_datetime((string) $assignment['started_at'], 'd/m/Y H:i'),
                     'until'       => $assignment['ends_at'] === null ? null : region_datetime((string) $assignment['ends_at'], 'd/m/Y H:i'),
+                    // Tiempo en el estado actual: desde la asignación, o desde que llegó al lugar.
+                    'statusSince' => strtotime(($assignment['arrived_at'] ?? $assignment['started_at']) . ' UTC'),
                 ],
             ];
         }
@@ -481,6 +605,279 @@ class Incidents extends BaseController
     }
 
     /**
+     * Todas las unidades de una corporación con su estado (GET incidentes/unidades-corporacion?dispatch=d7).
+     * Despachador: la corporación de su usuario. Superadmin: la corporación del despacho que tiene abierto.
+     */
+    public function unitsForCorporation(): ResponseInterface
+    {
+        $user = auth()->user();
+
+        if (! $user->inGroup('superadmin', 'despachador')) {
+            return $this->json(['ok' => false, 'error' => 'Solo superadmin y despachador pueden ver esta asignación.'], 403);
+        }
+
+        if ($user->inGroup('superadmin')) {
+            $dispatchRef = (string) $this->request->getGet('dispatch');
+            $dispatchId  = $dispatchRef === '' ? null : IncidentRef::parse($dispatchRef)['dispatch'];
+
+            if ($dispatchId === null) {
+                return $this->json(['ok' => false, 'error' => 'Abre un despacho de corporación para ver sus unidades.'], 422);
+            }
+
+            $corporationId = model(\App\Models\IncidentDispatchModel::class)->corporationIdOf($dispatchId);
+        } else {
+            $corporationId = IncidentRef::userCorporationId();
+
+            if ($corporationId === null) {
+                return $this->json(['ok' => false, 'error' => 'Tu usuario no tiene una corporación asignada.'], 422);
+            }
+        }
+
+        $corporation = model(\App\Models\CorporationModel::class)->find($corporationId)
+            ?? throw PageNotFoundException::forPageNotFound();
+
+        $now  = gmdate('Y-m-d H:i:s');
+        $busy = [];
+
+        foreach (model(\App\Models\DispatchUnitAssignmentModel::class)->busyAt($now) as $row) {
+            $busy[(int) $row['unit_id']] = $row;
+        }
+
+        $userId   = (int) auth()->id();
+        $services = service('incidentService');
+
+        // Destino de "Asignar": el despacho activo que el usuario puede manejar, de la misma corporación.
+        $target  = null;
+        $request = (string) $this->request->getGet('dispatch');
+
+        if (preg_match('/^d\d+$/', $request) === 1) {
+            try {
+                $targetId  = IncidentRef::parse($request)['dispatch'];
+                $targetRow = $targetId !== null ? model(\App\Models\IncidentDispatchModel::class)->find($targetId) : null;
+
+                if ($targetRow !== null && (int) $targetRow['corporation_id'] === (int) $corporationId
+                    && $targetRow['status'] === IncidentModel::STATUS_ACTIVE && $services->canManageUnits($targetId, $userId)) {
+                    $target = ['ref' => 'd' . $targetId, 'folio' => $targetRow['folio']];
+                }
+            } catch (\Throwable $e) {
+                $target = null;
+            }
+        }
+
+        $units = array_map(static function (array $unit) use ($busy, $now, $userId, $services, $target): array {
+            $label      = $unit['code'];
+            $assignment = $busy[(int) $unit['id']] ?? null;
+
+            if ($assignment === null) {
+                return [
+                    'id'           => (int) $unit['id'],
+                    'label'        => $label,
+                    'busy'         => false,
+                    'status'       => 'Disponible',
+                    'statusKey'    => null,
+                    'folio'        => '',
+                    'ref'          => null,
+                    'assignmentId' => null,
+                    'assigned'     => '',
+                    'arrived'      => '',
+                    'finished'     => '',
+                    'since'        => null,
+                    'canArrive'    => false,
+                    'canFinish'    => false,
+                    'canAssign'    => $target !== null,
+                    'targetRef'    => $target['ref'] ?? null,
+                ];
+            }
+
+            $status = self::unitStatusOf($assignment, $now);
+            $manage = $services->canManageUnits((int) $assignment['dispatch_id'], $userId);
+
+            return [
+                'id'           => (int) $unit['id'],
+                'label'        => $label,
+                'busy'         => true,
+                'status'       => $status['label'],
+                'statusKey'    => $status['key'],
+                'folio'        => $assignment['dispatch_folio'],
+                'ref'          => 'd' . $assignment['dispatch_id'],
+                'assignmentId' => (int) $assignment['assignment_id'],
+                'assigned'     => $status['assigned'],
+                'arrived'      => $status['arrived'] ?? '',
+                'finished'     => $status['finished'] ?? '',
+                'since'        => $status['since'],
+                'canArrive'    => $manage && $status['key'] === 'asignada',
+                'canFinish'    => $manage && $status['key'] !== 'terminada',
+                'canAssign'    => false,
+                'targetRef'    => null,
+            ];
+        }, model(\App\Models\UnitModel::class)->forCorporation((int) $corporationId));
+
+        return $this->response->setJSON([
+            'ok'          => true,
+            'generatedAt' => region_datetime($now, 'H:i:s'),
+            'corporation' => ['code' => $corporation['code'], 'name' => $corporation['name']],
+            'units'       => $units,
+            'target'      => $target,
+        ]);
+    }
+
+    /**
+     * Estado actual de una asignación de unidad y sus fechas. Solo "Asignada" y "Llegó al lugar" tienen tiempo en estado.
+     *
+     * @param array<string, mixed> $row
+     *
+     * @return array{key: string, label: string, since: ?int, assigned: string, arrived: ?string, finished: ?string}
+     */
+    private static function unitStatusOf(array $row, string $now): array
+    {
+        $at       = static fn (?string $utc): ?string => $utc === null ? null : region_datetime($utc, 'd/m/Y H:i');
+        $arrived  = $row['arrived_at'] ?? null;
+        $finished = $row['ends_at'] !== null && $row['ends_at'] <= $now;
+
+        if ($finished) {
+            $key   = 'terminada';
+            $label = 'Terminada';
+            $since = null;
+        } elseif ($arrived !== null) {
+            $key   = 'llegada';
+            $label = 'Llegó al lugar';
+            $since = strtotime($arrived . ' UTC');
+        } else {
+            $key   = 'asignada';
+            $label = 'Asignada';
+            $since = strtotime($row['started_at'] . ' UTC');
+        }
+
+        // Terminada: tiempo total entre la asignación y la terminación (HH:MM:SS).
+        $duration = null;
+
+        if ($finished) {
+            $seconds  = max(0, strtotime($row['ends_at'] . ' UTC') - strtotime($row['started_at'] . ' UTC'));
+            $duration = sprintf('%02d:%02d:%02d', intdiv($seconds, 3600), intdiv($seconds % 3600, 60), $seconds % 60);
+        }
+
+        return [
+            'key'      => $key,
+            'label'    => $label,
+            'since'    => $since,
+            'assigned' => (string) $at($row['started_at']),
+            'arrived'  => $at($arrived),
+            'finished' => $finished ? $at($row['ends_at']) : null,
+            'duration' => $duration,
+        ];
+    }
+
+    /**
+     * Puede generar formatos: supervisor, o el despachador responsable del incidente o del despacho.
+     *
+     * @param array<string, mixed> $ref
+     * @param array<string, mixed> $base
+     */
+    private function canGenerateFormats(array $ref, array $base): bool
+    {
+        if (auth()->user()->can('incidents.supervise')) {
+            return true;
+        }
+
+        $owner = $ref['dispatch'] !== null ? $ref['row']['assigned_to'] : $base['assigned_to'];
+
+        return $owner !== null && (int) $owner === (int) auth()->id();
+    }
+
+    /**
+     * Formatos disponibles para generar (GET incidentes/(ref)/formatos).
+     */
+    public function formatsList(string $id): ResponseInterface
+    {
+        $ref  = IncidentRef::parse($id);
+        $base = $this->findIncident($ref['base']);
+
+        if (! $this->canGenerateFormats($ref, $base)) {
+            return $this->response->setStatusCode(403)->setJSON(['error' => 'Sin permiso para generar formatos de este incidente.']);
+        }
+
+        $rows = model(\App\Models\CustomFormatModel::class)->orderBy('name', 'ASC')->findAll();
+
+        return $this->response->setJSON(array_map(static fn (array $row): array => [
+            'id'          => (int) $row['id'],
+            'name'        => $row['name'],
+            'description' => (string) ($row['description'] ?? ''),
+        ], $rows));
+    }
+
+    /**
+     * Genera el PDF de un formato con los datos del incidente o del despacho abierto (GET incidentes/(ref)/formatos/(formato)).
+     */
+    public function formatPdf(string $id, int $formatId): ResponseInterface
+    {
+        $ref  = IncidentRef::parse($id);
+        $base = $this->findIncident($ref['base']);
+
+        if (! $this->canGenerateFormats($ref, $base)) {
+            throw PageNotFoundException::forPageNotFound();
+        }
+
+        $format = model(\App\Models\CustomFormatModel::class)->find($formatId) ?? throw PageNotFoundException::forPageNotFound();
+
+        $html = match ($format['code']) {
+            'incident-sheet' => $this->incidentSheetHtml($ref, $base),
+            default          => throw PageNotFoundException::forPageNotFound(),
+        };
+
+        $dompdf = new \Dompdf\Dompdf(['defaultFont' => 'DejaVu Sans', 'isRemoteEnabled' => false]);
+        $dompdf->loadHtml($html, 'UTF-8');
+        $dompdf->setPaper('A4');
+        $dompdf->render();
+
+        $file = preg_replace('/[^A-Za-z0-9_-]+/', '_', $format['name'] . '_' . $base['folio']) ?? 'formato';
+
+        return $this->response
+            ->setHeader('Content-Type', 'application/pdf')
+            ->setHeader('Content-Disposition', 'inline; filename="' . $file . '.pdf"')
+            ->setBody($dompdf->output());
+    }
+
+    /**
+     * HTML de una hoja de prueba: una página con datos básicos y marca de agua con el nombre del usuario.
+     *
+     * @param array<string, mixed> $ref
+     * @param array<string, mixed> $base
+     */
+    private function incidentSheetHtml(array $ref, array $base): string
+    {
+        $child    = $ref['row'];
+        $user     = (string) (auth()->user()->username ?? '');
+        $received = region_datetime((string) ($base['called_at'] ?: $base['created_at']), 'd/m/Y H:i');
+        $typeName = $base['incident_type_id'] ? (model(\App\Models\IncidentTypeModel::class)->find((int) $base['incident_type_id'])['name'] ?? '') : '';
+
+        $lines = [
+            'Folio: ' . $base['folio'] . ($child !== null ? ' (despacho ' . $child['folio'] . ')' : ''),
+            'Fecha y hora de recepción: ' . $received,
+            'Tipo: ' . $typeName,
+            'Prioridad: ' . ($base['priority'] ?? '—'),
+            'Ubicación: ' . (($base['location'] ?? '') !== '' ? $base['location'] : '—'),
+            'Reportante: ' . (trim(($base['reporter_first_name'] ?? '') . ' ' . ($base['reporter_paternal_surname'] ?? '')) ?: '—'),
+        ];
+
+        $body = '';
+
+        foreach ($lines as $line) {
+            $body .= '<p>' . esc($line) . '</p>';
+        }
+
+        return '<html><head><meta charset="utf-8"><style>
+            @page { margin: 60px 50px; }
+            body { font-family: DejaVu Sans, sans-serif; font-size: 13px; color: #1d1e1e; }
+            h1 { font-size: 20px; margin: 0 0 16px 0; }
+            p { margin: 0 0 8px 0; }
+            .watermark { position: fixed; top: 38%; left: 0; width: 100%; text-align: center; font-size: 54px; color: #e3e3e3; transform: rotate(-35deg); }
+        </style></head><body>
+            <div class="watermark">' . esc($user) . '</div>
+            <h1>Formato de prueba</h1>' . $body . '
+        </body></html>';
+    }
+
+    /**
      * Asignaciones de unidades de un hijo, con sus notas (la unidad sigue apareciendo aunque ya esté liberada).
      *
      * @return list<array<string, mixed>>
@@ -502,15 +899,22 @@ class Incidents extends BaseController
         $now = gmdate('Y-m-d H:i:s');
 
         return array_map(static function (array $row) use ($notes, $now): array {
-            $released = $row['ends_at'] !== null && $row['ends_at'] <= $now;
+            $status = self::unitStatusOf($row, $now);
+            $own    = array_values(array_filter($notes, static fn (array $note): bool => (int) $note['assignment_id'] === (int) $row['id']));
 
             return [
-                'id'       => (int) $row['id'],
-                'unit'     => $row['code'] . ' · ' . $row['name'],
-                'start'    => region_datetime((string) $row['started_at'], 'd/m/Y H:i'),
-                'end'      => $row['ends_at'] !== null ? region_datetime((string) $row['ends_at'], 'd/m/Y H:i') : null,
-                'released' => $released,
-                'notes'    => array_values(array_filter($notes, static fn (array $note): bool => (int) $note['assignment_id'] === (int) $row['id'])),
+                'id'        => (int) $row['id'],
+                'unit'      => $row['code'] . ' · ' . $row['name'],
+                'status'    => $status['label'],
+                'statusKey' => $status['key'],
+                'since'     => $status['since'],
+                'assigned'  => $status['assigned'],
+                'arrived'   => $status['arrived'],
+                'finished'  => $status['finished'],
+                'duration'  => $status['duration'],
+                'released'  => $status['key'] === 'terminada',
+                'notes'     => $own,
+                'note'      => $own[0]['note'] ?? '',
             ];
         }, $rows);
     }
@@ -528,7 +932,13 @@ class Incidents extends BaseController
         }
 
         try {
-            service('incidentService')->closeDispatch($ref['dispatch'], (int) $this->request->getPost('reason_id'), (int) auth()->id());
+            $duplicate = (string) $this->request->getPost('duplicate_of');
+            service('incidentService')->closeDispatch(
+                $ref['dispatch'],
+                (int) $this->request->getPost('reason_id'),
+                (int) auth()->id(),
+                $duplicate === '' ? null : (int) $duplicate,
+            );
         } catch (InvalidArgumentException | RuntimeException $e) {
             return $this->json(['ok' => false, 'error' => $e->getMessage()], 422);
         }
@@ -551,6 +961,23 @@ class Incidents extends BaseController
         }
 
         return $this->json(['ok' => true, 'created' => $created, 'count' => $this->linkedCount($ref['base'])]);
+    }
+
+    /**
+     * Desliga un incidente ligado (POST incidentes/(id)/ligados/(otro)/desligar).
+     */
+    public function unlinkIncident(string $id, int $otherId): ResponseInterface
+    {
+        $ref = IncidentRef::parse($id);
+        $this->findIncident($ref['base']);
+
+        try {
+            service('incidentService')->unlinkIncidents($ref['base'], $otherId, (int) auth()->id());
+        } catch (InvalidArgumentException | RuntimeException $e) {
+            return $this->json(['ok' => false, 'error' => $e->getMessage()], 422);
+        }
+
+        return $this->json(['ok' => true, 'count' => $this->linkedCount($ref['base'])]);
     }
 
     /**
@@ -589,12 +1016,17 @@ class Incidents extends BaseController
             $dispatch = model(\App\Models\IncidentDispatchModel::class)->find((int) substr($id, 1));
             $parent   = $dispatch ? model(IncidentModel::class)->find((int) $dispatch['base_incident_id']) : null;
 
+            $parentStatus = $parent === null ? '' : IncidentModel::derivedStatus(
+                $parent['status'],
+                model(\App\Models\IncidentDispatchModel::class)->statusesByBase([(int) $parent['id']])[(int) $parent['id']] ?? [],
+            );
+
             return $this->response->setJSON($parent === null ? [] : [[
                 'id'          => (int) $parent['id'],
                 'folio'       => $parent['folio'],
                 'corporation' => '—',
                 'origin'      => '—',
-                'status'      => IncidentModel::STATUSES[$parent['status']] ?? $parent['status'],
+                'status'      => IncidentModel::STATUSES[$parentStatus] ?? $parentStatus,
                 'date'        => region_datetime((string) $parent['created_at'], 'd/m/Y H:i'),
             ]]);
         }
@@ -609,6 +1041,75 @@ class Incidents extends BaseController
             'status'      => IncidentModel::STATUSES[$row['status']] ?? $row['status'],
             'date'        => region_datetime((string) $row['created_at'], 'd/m/Y H:i'),
         ], $rows));
+    }
+
+    /**
+     * Valores de un desaparecido para editarlo (GET incidentes/(id)/<sección>/(registro)).
+     */
+    public function showMissing(string $id, int $recordId): ResponseInterface
+    {
+        $ref = IncidentRef::parse($id);
+        $this->findIncident($ref['base']);
+
+        $row    = service('incidentService')->visibleRecord(\App\Models\MissingPersonModel::class, $recordId, $ref['base'], $ref['dispatch']);
+        $values = array_intersect_key($row, array_flip(self::MISSING_FIELDS));
+
+
+        return $this->response->setJSON($values);
+    }
+
+    /**
+     * Cambia un desaparecido (POST incidentes/(id)/<sección>/(registro)/editar).
+     */
+    public function updateMissing(string $id, int $recordId): ResponseInterface
+    {
+        $ref = IncidentRef::parse($id);
+        $this->findIncident($ref['base']);
+
+        try {
+            service('incidentService')->updateMissingPerson($recordId, $ref['base'], array_combine(self::MISSING_FIELDS, array_map(
+                fn (string $name): string => (string) $this->request->getPost($name),
+                self::MISSING_FIELDS,
+            )), (int) auth()->id(), $ref['dispatch']);
+        } catch (InvalidArgumentException | RuntimeException $e) {
+            return $this->json(['ok' => false, 'error' => $e->getMessage()], 422);
+        }
+
+        return $this->json(['ok' => true, 'count' => $this->countScoped(\App\Models\MissingPersonModel::class, $ref['base'], $ref['dispatch'])]);
+    }
+
+    /**
+     * Elimina un desaparecido (POST incidentes/(id)/<sección>/(registro)/eliminar).
+     */
+    public function deleteMissing(string $id, int $recordId): ResponseInterface
+    {
+        $ref = IncidentRef::parse($id);
+        $this->findIncident($ref['base']);
+
+        try {
+            service('incidentService')->deleteMissingPerson($recordId, $ref['base'], (int) auth()->id(), $ref['dispatch']);
+        } catch (InvalidArgumentException | RuntimeException $e) {
+            return $this->json(['ok' => false, 'error' => $e->getMessage()], 422);
+        }
+
+        return $this->json(['ok' => true, 'count' => $this->countScoped(\App\Models\MissingPersonModel::class, $ref['base'], $ref['dispatch'])]);
+    }
+
+    /**
+     * Elimina un adjunto y su archivo (POST incidentes/(id)/adjuntos/(registro)/eliminar).
+     */
+    public function deleteAttachment(string $id, int $recordId): ResponseInterface
+    {
+        $ref = IncidentRef::parse($id);
+        $this->findIncident($ref['base']);
+
+        try {
+            service('incidentService')->deleteAttachment($recordId, $ref['base'], (int) auth()->id(), $ref['dispatch']);
+        } catch (InvalidArgumentException | RuntimeException $e) {
+            return $this->json(['ok' => false, 'error' => $e->getMessage()], 422);
+        }
+
+        return $this->json(['ok' => true, 'count' => $this->countScoped(\App\Models\IncidentAttachmentModel::class, $ref['base'], $ref['dispatch'])]);
     }
 
     /**
@@ -673,6 +1174,7 @@ class Incidents extends BaseController
             'size'        => $this->humanSize((int) $row['size_bytes']),
             'date'        => region_datetime((string) $row['created_at'], 'd/m/Y H:i'),
             'url'         => site_url("incidents/{$id}/adjuntos/{$row['id']}"),
+            'image'       => str_starts_with((string) $row['mime_type'], 'image/'),
         ], $rows));
     }
 
@@ -788,9 +1290,206 @@ class Incidents extends BaseController
     {
         $serviceId = $this->scopeServiceId();
 
-        return $this->response->setJSON($serviceId === null
+        return $this->response->setJSON($serviceId === null && ! $this->seesAllIncidents()
             ? ['capturing' => [], 'pending' => []]
             : $this->boardPayload($serviceId));
+    }
+
+    /**
+     * Incidentes base para la búsqueda. El estado del padre sigue a sus hijos: si alguno está Activo, el padre queda
+     * Activo; si todos están Cerrados o Cancelados, el padre queda Cerrado; si no, conserva su estado.
+     *
+     * @param array<string, mixed> $filters
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function searchBaseIncidents(array $filters, ?int $serviceId): array
+    {
+        $rows = model(IncidentModel::class)->search($filters, $serviceId);
+
+        $childStatuses = model(\App\Models\IncidentDispatchModel::class)->statusesByBase(array_map(static fn (array $row): int => (int) $row['id'], $rows));
+
+        foreach ($rows as $index => $row) {
+            $rows[$index]['status'] = IncidentModel::derivedStatus($row['status'], $childStatuses[(int) $row['id']] ?? []);
+        }
+
+        // Operador: solo Pendiente y Activo según el estado que se muestra, y sus propias capturas.
+        if (isset($filters['visibleStatuses'])) {
+            $rows = array_values(array_filter($rows, static fn (array $row): bool => in_array($row['status'], $filters['visibleStatuses'], true)
+                || $row['status'] === IncidentModel::STATUS_CAPTURING));
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Ve todos los incidentes (supervisor, superadmin y administrador de solo lectura).
+     */
+    private function seesAllIncidents(): bool
+    {
+        $user = auth()->user();
+
+        return $user->can('incidents.supervise') || $user->inGroup('admin');
+    }
+
+    /**
+     * Despachador sin supervisión: solo sus despachos (hijos) de su corporación en Pendiente o Activo.
+     */
+    private function isDespachadorRole(): bool
+    {
+        return ! $this->seesAllIncidents() && auth()->user()->inGroup('despachador');
+    }
+
+    /**
+     * Operador: incidentes padre en Pendiente o Activo, y sus propias capturas.
+     *
+     * @param array<string, mixed> $base
+     */
+    private function operatorSeesBase(array $base): bool
+    {
+        $status = $this->derivedBaseStatus($base);
+
+        return in_array($status, [IncidentModel::STATUS_PENDING, IncidentModel::STATUS_ACTIVE, IncidentModel::STATUS_CLOSED], true)
+            || ($base['status'] === IncidentModel::STATUS_CAPTURING && (int) $base['created_by'] === (int) auth()->id());
+    }
+
+    /**
+     * Estado que se muestra del incidente base (según sus despachos).
+     *
+     * @param array<string, mixed> $base
+     */
+    private function derivedBaseStatus(array $base): string
+    {
+        $id = (int) $base['id'];
+
+        return IncidentModel::derivedStatus($base['status'], model(\App\Models\IncidentDispatchModel::class)->statusesByBase([$id])[$id] ?? []);
+    }
+
+    /**
+     * Si el usuario puede ver este incidente base o despacho (según su rol).
+     *
+     * @param array<string, mixed> $base
+     * @param array<string, mixed>|null $dispatch
+     */
+    private function canViewRecord(array $base, ?array $dispatch): bool
+    {
+        if ($this->seesAllIncidents()) {
+            return true;
+        }
+
+        if ($this->isDespachadorRole()) {
+            $corporation = IncidentRef::userCorporationId();
+
+            return $dispatch !== null
+                && $corporation !== null
+                && (int) $dispatch['corporation_id'] === $corporation
+                && in_array($dispatch['status'], [IncidentModel::STATUS_PENDING, IncidentModel::STATUS_ACTIVE, IncidentModel::STATUS_CLOSED], true);
+        }
+
+        if (! auth()->user()->inGroup('operador') || ! $this->operatorSeesBase($base)) {
+            return false;
+        }
+
+        // Un despacho (hijo) también debe estar en Pendiente o Activo.
+        return $dispatch === null || in_array($dispatch['status'], [IncidentModel::STATUS_PENDING, IncidentModel::STATUS_ACTIVE, IncidentModel::STATUS_CLOSED], true);
+    }
+
+    /**
+     * Registros de auditoría del incidente y de todo lo que cuelga de él (despachos, asignaciones y registros de Avisos).
+     * Solo supervisor y superadmin (GET incidentes/(id)/auditoria).
+     */
+    public function auditRecords(string $id): ResponseInterface
+    {
+        if (! auth()->user()->inGroup('supervisor', 'superadmin')) {
+            return $this->response->setStatusCode(403)->setJSON(['error' => 'Solo supervisor o superadmin pueden ver la auditoría.']);
+        }
+
+        $ref    = IncidentRef::parse($id);
+        $baseId = $ref['base'];
+        $this->findIncident($baseId);
+
+        $db = \Config\Database::connect();
+
+        $dispatchIds = array_map(static fn (array $row): int => (int) $row['id'],
+            $db->table('incident_dispatches')->select('id')->where('base_incident_id', $baseId)->get()->getResultArray());
+
+        $targets = [
+            'incidents'           => [$baseId],
+            'incident_dispatches' => $dispatchIds,
+        ];
+
+        // Registros de Avisos y del incidente que guardan incident_id
+        foreach (['missing_persons', 'aggressors', 'extortions', 'detainees', 'vehicles', 'stolen_vehicles', 'injured',
+                  'incident_attachments', 'incident_notes', 'incident_corporation_requests'] as $table) {
+            $targets[$table] = array_map(static fn (array $row): int => (int) $row['id'],
+                $db->table($table)->select('id')->where('incident_id', $baseId)->get()->getResultArray());
+        }
+
+        // Ligados: el incidente puede ser A o B.
+        $targets['incident_links'] = array_map(static fn (array $row): int => (int) $row['id'],
+            $db->table('incident_links')->select('id')->groupStart()->where('incident_a_id', $baseId)->orWhere('incident_b_id', $baseId)->groupEnd()->get()->getResultArray());
+
+        if ($dispatchIds !== []) {
+            $assignmentIds = array_map(static fn (array $row): int => (int) $row['id'],
+                $db->table('dispatch_unit_assignments')->select('id')->whereIn('dispatch_id', $dispatchIds)->get()->getResultArray());
+            $targets['dispatch_unit_assignments'] = $assignmentIds;
+            $targets['dispatch_unit_assignment_notes'] = $assignmentIds === [] ? [] : array_map(static fn (array $row): int => (int) $row['id'],
+                $db->table('dispatch_unit_assignment_notes')->select('id')->whereIn('assignment_id', $assignmentIds)->get()->getResultArray());
+        }
+
+        $builder = $db->table('audit_logs a')
+            ->select('a.id, a.created_at, a.action, a.entity, a.entity_id, a.old_values, a.new_values, a.ip_address, u.username', false)
+            ->join('users u', 'u.id = a.user_id', 'left')
+            ->groupStart();
+
+        $first = true;
+
+        foreach ($targets as $entity => $ids) {
+            if ($ids === []) {
+                continue;
+            }
+
+            $method = $first ? 'orGroupStart' : 'orGroupStart';
+            $builder->{$method}()->where('a.entity', $entity)->whereIn('a.entity_id', $ids)->groupEnd();
+            $first = false;
+        }
+
+        $rows = $builder->groupEnd()->orderBy('a.created_at', 'DESC')->orderBy('a.id', 'DESC')->limit(1000)->get()->getResultArray();
+
+        return $this->response->setJSON(array_map(static function (array $row): array {
+            $pretty = static function (?string $json): string {
+                if ($json === null || $json === '') {
+                    return '';
+                }
+
+                $decoded = json_decode($json, true);
+
+                return mb_substr(is_array($decoded) ? json_encode($decoded, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT) : $json, 0, 3000);
+            };
+
+            return [
+                'id'     => (int) $row['id'],
+                'date'   => region_datetime((string) $row['created_at'], 'd/m/Y H:i:s'),
+                'user'   => $row['username'] ?? '—',
+                'action' => ['create' => 'Crear', 'update' => 'Editar', 'delete' => 'Eliminar', 'restore' => 'Restaurar',
+                    'view' => 'Consulta', 'login' => 'Ingreso', 'logout' => 'Salida', 'login_failed' => 'Ingreso fallido',
+                    'export' => 'Exportar'][$row['action']] ?? $row['action'],
+                'record' => $row['entity_id'],
+                'before' => $pretty($row['old_values']),
+                'after'  => $pretty($row['new_values']),
+                'ip'     => $row['ip_address'] ?? '',
+            ];
+        }, $rows));
+    }
+
+    /**
+     * Despachador sin supervisión: no ve incidentes en captura (tablero, búsqueda, pestañas).
+     */
+    private function hidesCapturing(): bool
+    {
+        $user = auth()->user();
+
+        return $user->inGroup('despachador') && ! $user->can('incidents.supervise');
     }
 
     /**
@@ -800,24 +1499,44 @@ class Incidents extends BaseController
     {
         $serviceId = $this->scopeServiceId();
 
-        if ($serviceId === null) {
+        if ($serviceId === null && ! $this->seesAllIncidents()) {
             return $this->response->setJSON(['rows' => [], 'truncated' => false]);
         }
 
-        // Una fila de más (101) para saber si hay más resultados de los que se muestran.
-        $rows = model(IncidentModel::class)->search([
+        // Despachador sin supervisión: busca sus hijos (despachos) de su corporación. Los demás, incidentes base.
+        $user         = auth()->user();
+        $searchChildren = ! $user->can('incidents.supervise') && $user->inGroup('despachador');
+
+        $filters = [
             'folio'   => trim((string) $this->request->getGet('folio')),
             'status'  => trim((string) $this->request->getGet('status')),
             'type_id' => (int) $this->request->getGet('type_id'),
             'from'    => trim((string) $this->request->getGet('from')),
             'to'      => trim((string) $this->request->getGet('to')),
             'text'    => trim((string) $this->request->getGet('q')),
-        ], $serviceId);
+            'phone'   => trim((string) $this->request->getGet('phone')),
+            'plate'   => trim((string) $this->request->getGet('plate')),
+            'detainee' => trim((string) $this->request->getGet('detainee')),
+        ];
+
+        if (! $searchChildren && ! $this->seesAllIncidents() && auth()->user()->inGroup('operador')) {
+            $filters['visibleStatuses'] = [IncidentModel::STATUS_PENDING, IncidentModel::STATUS_ACTIVE, IncidentModel::STATUS_CLOSED];
+            $filters['capturingBy']     = (int) auth()->id();
+        }
+
+        if ($searchChildren) {
+            $corporation = IncidentRef::userCorporationId();
+            $rows        = $corporation === null ? [] : model(\App\Models\IncidentDispatchModel::class)->searchForCorporation($filters, $serviceId, $corporation);
+        } else {
+            $rows = $this->searchBaseIncidents($filters, $serviceId);
+        }
+
+
 
         $truncated = count($rows) > 100;
 
         $results = array_map(static fn (array $row): array => [
-            'id'       => (int) $row['id'],
+            'id'       => $searchChildren ? 'd' . $row['id'] : (int) $row['id'],
             'folio'    => $row['folio'],
             'status'   => IncidentModel::STATUSES[$row['status']] ?? $row['status'],
             'date'     => region_datetime((string) $row['created_at'], 'd/m/Y'),
@@ -834,11 +1553,24 @@ class Incidents extends BaseController
     /**
      * @return array{capturing: list<array<string, mixed>>, pending: list<array<string, mixed>>}
      */
-    private function boardPayload(int $serviceId): array
+    private function boardPayload(?int $serviceId): array
     {
         $rows = model(IncidentModel::class)->board(200, $serviceId);
 
-        $format = static fn (array $row): array => [
+        if ($this->hidesCapturing()) {
+            $rows['capturing'] = [];
+        }
+
+        if (! $this->seesAllIncidents() && auth()->user()->inGroup('operador')) {
+            $rows['capturing'] = array_values(array_filter($rows['capturing'], static fn (array $row): bool => (int) $row['created_by'] === (int) auth()->id()));
+
+            // Operador: los Pendiente con hijos también cuentan como Pendiente mientras su estado sea Pendiente.
+            $withChildren = $serviceId === null ? [] : model(IncidentModel::class)->pendingWithChildren($serviceId);
+            $childStatuses = model(\App\Models\IncidentDispatchModel::class)->statusesByBase(array_map(static fn (array $row): int => (int) $row['id'], $withChildren));
+            $rows['pending'] = [...$rows['pending'], ...array_values(array_filter($withChildren, static fn (array $row): bool => IncidentModel::derivedStatus($row['status'], $childStatuses[(int) $row['id']] ?? []) === IncidentModel::STATUS_PENDING))];
+        }
+
+        $format = fn (array $row): array => [
             'id'       => (int) $row['id'],
             'folio'    => $row['folio'],
             'status'   => $row['status'],
@@ -846,12 +1578,23 @@ class Incidents extends BaseController
             'time'     => region_datetime((string) ($row['called_at'] ?: $row['created_at']), 'H:i'),
             'type'     => $row['type_code'] ? $row['type_code'] . ' · ' . $row['type_name'] : '—',
             'priority' => $row['priority'] !== null ? (int) $row['priority'] : null,
+            'since'    => $this->sinceEpoch($row['pending_at'] ?? null),
         ];
 
         return [
-            'capturing' => array_map($format, $rows['capturing']),
+            'now'       => time(),
+            'active'    => $this->activeRows($serviceId),
+            'capturing' => array_map(fn (array $row): array => array_merge($format($row), ['since' => $this->sinceEpoch((string) $row['created_at'])]), $rows['capturing']),
             'pending'   => [...array_map($format, $rows['pending']), ...$this->pendingChildren($serviceId)],
         ];
+    }
+
+    /**
+     * Momento (UTC, en la base) convertido a segundos Unix; null si no hay momento.
+     */
+    private function sinceEpoch(?string $utc): ?int
+    {
+        return $utc ? strtotime($utc . ' UTC') : null;
     }
 
     /**
@@ -859,8 +1602,63 @@ class Incidents extends BaseController
      *
      * @return list<array<string, mixed>>
      */
-    private function pendingChildren(int $serviceId): array
+    /**
+     * Incidentes Activos para el tablero: despachos Activos (despachador y supervisión) o incidentes padre Activos (operador).
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function activeRows(?int $serviceId): array
     {
+        $format = fn (array $row, string $id): array => [
+            'id'       => $id,
+            'folio'    => $row['folio'],
+            'status'   => $row['status'],
+            'date'     => region_datetime((string) $row['created_at'], 'd/m/Y'),
+            'time'     => region_datetime((string) ($row['called_at'] ?: $row['created_at']), 'H:i'),
+            'type'     => $row['type_code'] ? $row['type_code'] . ' · ' . $row['type_name'] : '—',
+            'priority' => $row['priority'] !== null ? (int) $row['priority'] : null,
+            'since'    => $this->sinceEpoch($row['taken_at'] ?? null),
+        ];
+
+        if ($this->isDespachadorRole()) {
+            $corporation = IncidentRef::userCorporationId();
+            $rows        = $corporation === null ? [] : model(\App\Models\IncidentDispatchModel::class)->activeForService($serviceId, $corporation);
+
+            return array_map(fn (array $row): array => $format($row, 'd' . $row['id']), $rows);
+        }
+
+        if (! $this->seesAllIncidents() && auth()->user()->inGroup('operador')) {
+            if ($serviceId === null) {
+                return [];
+            }
+
+            $candidates   = model(IncidentModel::class)->activeCandidates($serviceId);
+            $childStatuses = model(\App\Models\IncidentDispatchModel::class)->statusesByBase(array_map(static fn (array $row): int => (int) $row['id'], $candidates));
+            $rows = [];
+
+            foreach ($candidates as $row) {
+                $row['status'] = IncidentModel::derivedStatus($row['status'], $childStatuses[(int) $row['id']] ?? []);
+
+                if ($row['status'] === IncidentModel::STATUS_ACTIVE) {
+                    $rows[] = $format($row, (string) (int) $row['id']);
+                }
+            }
+
+            return $rows;
+        }
+
+        $rows = model(\App\Models\IncidentDispatchModel::class)->activeForService($serviceId, null);
+
+        return array_map(fn (array $row): array => $format($row, 'd' . $row['id']), $rows);
+    }
+
+    private function pendingChildren(?int $serviceId): array
+    {
+        // El operador no ve despachos (hijos); el despachador y la supervisión sí.
+        if (! $this->seesAllIncidents() && ! $this->isDespachadorRole()) {
+            return [];
+        }
+
         $corporation = IncidentRef::userCorporationId();
         $supervisor  = auth()->user()?->can('incidents.supervise') ?? false;
 
@@ -870,7 +1668,7 @@ class Incidents extends BaseController
             $corporation !== null && ! $supervisor ? $corporation : null,
         );
 
-        return array_map(static fn (array $row): array => [
+        return array_map(fn (array $row): array => [
             'id'       => 'd' . $row['id'],
             'folio'    => $row['folio'],
             'status'   => $row['status'],
@@ -878,6 +1676,7 @@ class Incidents extends BaseController
             'time'     => region_datetime((string) ($row['called_at'] ?: $row['created_at']), 'H:i'),
             'type'     => $row['type_code'] ? $row['type_code'] . ' · ' . $row['type_name'] : '—',
             'priority' => $row['priority'] !== null ? (int) $row['priority'] : null,
+            'since'    => $this->sinceEpoch($row['pending_at'] ?? null),
         ], $rows);
     }
 
@@ -888,11 +1687,13 @@ class Incidents extends BaseController
     {
         $serviceId = $this->scopeServiceId();
 
-        if ($serviceId === null) {
+        if ($serviceId === null && ! $this->seesAllIncidents()) {
             return $this->response->setJSON([]);
         }
 
-        $rows = model(IncidentModel::class)->capturingForService($serviceId);
+        // Al cargar la página se reabren solo las capturas propias; supervisor y superadmin ven todas las del servicio.
+        $createdBy = auth()->user()->can('incidents.supervise') ? null : (int) auth()->id();
+        $rows      = $this->hidesCapturing() ? [] : model(IncidentModel::class)->capturingForService($serviceId, $createdBy);
 
         foreach (model(\App\Models\IncidentDispatchModel::class)->assignedActiveTo($serviceId, (int) auth()->id()) as $row) {
             $rows[] = ['id' => 'd' . $row['id'], 'folio' => $row['folio'], 'status' => $row['status']];
@@ -997,6 +1798,9 @@ class Incidents extends BaseController
             'notice_flag'        => $row['notice_flag'],
             'dl_flag'            => $row['dl_flag'],
             'cameras_flag'       => $row['cameras_flag'],
+            'pel_flag'       => $row['pel_flag'],
+            'avper_flag'       => $row['avper_flag'],
+            'avtel_flag'       => $row['avtel_flag'],
         ]);
     }
 
@@ -1008,6 +1812,33 @@ class Incidents extends BaseController
     private function countScoped(string $modelClass, int $base, ?int $dispatch, array $where = []): int
     {
         return model($modelClass)->countVisible($base, $dispatch, $where);
+    }
+
+    /**
+     * Servicio, zona, subzona y ZC de la corporación (solo lectura en el incidente: los define el catálogo de corporaciones).
+     *
+     * @return array<string, array{label: string, name: string}>
+     */
+    private function corporationCatalog(mixed $corporationId): array
+    {
+        $fields = [
+            'service_id' => ['incident_services', 'Servicio'],
+            'zone_id'    => ['zones', 'Zona'],
+            'subzone_id' => ['subzones', 'Subzona'],
+            'zc_id'      => ['zc_codes', 'ZC'],
+        ];
+
+        $corporation = $corporationId ? model(\App\Models\CorporationModel::class)->find((int) $corporationId) : null;
+        $result      = [];
+
+        foreach ($fields as $field => [$table, $label]) {
+            $id   = $corporation[$field] ?? null;
+            $name = $id !== null ? (\App\Models\CatalogModel::forTable($table)->find((int) $id)['name'] ?? '') : '';
+
+            $result[$field] = ['label' => $label, 'name' => $name];
+        }
+
+        return $result;
     }
 
     /**
@@ -1139,6 +1970,13 @@ class Incidents extends BaseController
             return $ownService;
         }
 
+        // Sin servicio propio, solo quien ve todo puede elegir uno (?service=).
+        $user = auth()->user();
+
+        if (! $user->can('incidents.supervise') && ! $user->inGroup('admin')) {
+            return null;
+        }
+
         $requested = (int) $this->request->getGet('service');
 
         return $requested > 0 ? $requested : null;
@@ -1156,4 +1994,107 @@ class Incidents extends BaseController
             $rows,
         );
     }
+    /**
+     * Valores de un agresor para editarlo (GET incidentes/(id)/<sección>/(registro)).
+     */
+    public function showAggressor(string $id, int $recordId): ResponseInterface
+    {
+        $ref = IncidentRef::parse($id);
+        $this->findIncident($ref['base']);
+
+        $row    = service('incidentService')->visibleRecord(\App\Models\AggressorModel::class, $recordId, $ref['base'], $ref['dispatch']);
+        $values = array_intersect_key($row, array_flip(self::AGGRESSOR_FIELDS));
+
+
+        return $this->response->setJSON($values);
+    }
+
+    /**
+     * Cambia un agresor (POST incidentes/(id)/<sección>/(registro)/editar).
+     */
+    public function updateAggressor(string $id, int $recordId): ResponseInterface
+    {
+        $ref = IncidentRef::parse($id);
+        $this->findIncident($ref['base']);
+
+        try {
+            service('incidentService')->updateAggressor($recordId, $ref['base'], array_combine(self::AGGRESSOR_FIELDS, array_map(
+                fn (string $name): string => (string) $this->request->getPost($name),
+                self::AGGRESSOR_FIELDS,
+            )), (int) auth()->id(), $ref['dispatch']);
+        } catch (InvalidArgumentException | RuntimeException $e) {
+            return $this->json(['ok' => false, 'error' => $e->getMessage()], 422);
+        }
+
+        return $this->json(['ok' => true, 'count' => $this->countScoped(\App\Models\AggressorModel::class, $ref['base'], $ref['dispatch'])]);
+    }
+
+    /**
+     * Elimina un agresor (POST incidentes/(id)/<sección>/(registro)/eliminar).
+     */
+    public function deleteAggressor(string $id, int $recordId): ResponseInterface
+    {
+        $ref = IncidentRef::parse($id);
+        $this->findIncident($ref['base']);
+
+        try {
+            service('incidentService')->deleteAggressor($recordId, $ref['base'], (int) auth()->id(), $ref['dispatch']);
+        } catch (InvalidArgumentException | RuntimeException $e) {
+            return $this->json(['ok' => false, 'error' => $e->getMessage()], 422);
+        }
+
+        return $this->json(['ok' => true, 'count' => $this->countScoped(\App\Models\AggressorModel::class, $ref['base'], $ref['dispatch'])]);
+    }
+
+    /**
+     * Registra un agresor del incidente o del hijo (POST incidentes/(ref)/agresores).
+     */
+    public function addAggressor(string $id): ResponseInterface
+    {
+        $ref = IncidentRef::parse($id);
+        $this->findIncident($ref['base']);
+
+        $input = array_combine(self::AGGRESSOR_FIELDS, array_map(
+            fn (string $name): string => (string) $this->request->getPost($name),
+            self::AGGRESSOR_FIELDS,
+        ));
+
+        try {
+            $saved = service('incidentService')->addAggressor($ref['base'], $input, (int) auth()->id(), $ref['dispatch']);
+        } catch (InvalidArgumentException | RuntimeException $e) {
+            return $this->json(['ok' => false, 'error' => $e->getMessage()], 422);
+        }
+
+        return $this->json([
+            'ok'     => true,
+            'count'  => $this->countScoped(\App\Models\AggressorModel::class, $ref['base'], $ref['dispatch']),
+            'person' => [
+                'id'   => $saved['id'],
+                'name' => $this->fullName($input),
+                'sex'  => $input['sex'] !== '' ? $input['sex'] : '—',
+                'age'  => $input['age'] !== '' ? (int) $input['age'] : '—',
+                'date' => region_datetime($saved['created_at'], 'd/m/Y H:i'),
+            ],
+        ]);
+    }
+
+    /**
+     * Agresores visibles para el incidente o el hijo (GET incidentes/(ref)/agresores).
+     */
+    public function aggressors(string $id): ResponseInterface
+    {
+        $ref = IncidentRef::parse($id);
+        $this->findIncident($ref['base']);
+
+        $rows = model(\App\Models\AggressorModel::class)->listVisible($ref['base'], $ref['dispatch']);
+
+        return $this->response->setJSON(array_map(fn (array $row): array => [
+            'id'          => (int) $row['id'],
+            'name'        => $this->fullName($row),
+            'sex'         => $row['sex'] ?? '—',
+            'age'         => $row['age'] !== null ? (int) $row['age'] : '—',
+            'date'        => region_datetime((string) $row['created_at'], 'd/m/Y H:i'),
+        ], $rows));
+    }
+
 }

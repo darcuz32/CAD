@@ -17,8 +17,9 @@ class ExtortionModel extends Model
     protected $table          = 'extortions';
     protected $primaryKey     = 'id';
     protected $returnType     = 'array';
-    protected $useSoftDeletes = false;
+    protected $useSoftDeletes = true;
     protected $allowedFields  = [
+        'dispatch_id',
         'incident_id', 'occurred_at', 'phone_number', 'phone_type_id', 'contact_means_id', 'contact_other',
         'extortion_type_id', 'extortion_other', 'identity_id', 'identity_other', 'criminal_group',
         'delivered_good_id', 'goods_value', 'bank', 'account_number', 'complainant', 'age', 'sex',

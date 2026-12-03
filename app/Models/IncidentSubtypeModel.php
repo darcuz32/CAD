@@ -15,7 +15,7 @@ class IncidentSubtypeModel extends Model
     protected $table          = 'incident_subtypes';
     protected $primaryKey     = 'id';
     protected $returnType     = 'array';
-    protected $useSoftDeletes = false;
+    protected $useSoftDeletes = true;
     protected $allowedFields  = ['incident_type_id', 'code', 'name'];
     protected $useTimestamps  = true;
     protected $dateFormat     = 'datetime';
@@ -28,7 +28,7 @@ class IncidentSubtypeModel extends Model
      */
     public function dataTableQuery(?int $typeId): BaseBuilder
     {
-        $builder = $this->db->table('incident_subtypes s')
+        $builder = $this->db->table('incident_subtypes s')->where('s.deleted_at', null)
             ->select('s.id, s.code, s.name, s.incident_type_id, s.created_at, t.code AS type_code, t.name AS type_name', false)
             ->join('incident_types t', 't.id = s.incident_type_id');
 

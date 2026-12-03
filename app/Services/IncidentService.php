@@ -92,9 +92,9 @@ final class IncidentService
             throw new RuntimeException('Solo se puede terminar la captura de incidentes en estado Capturando.');
         }
 
-        // Solo quien creó el incidente lo captura.
-        if ((int) $before['created_by'] !== $userId) {
-            throw new RuntimeException('Solo quien creó el incidente puede terminar su captura.');
+        // Solo quien creó el incidente (o un supervisor) lo captura.
+        if ((int) $before['created_by'] !== $userId && ! $this->canSupervise()) {
+            throw new RuntimeException('Solo quien creó el incidente o un supervisor puede terminar su captura.');
         }
 
         $this->validate($input);
@@ -105,6 +105,7 @@ final class IncidentService
 
         $data = [
             'status'             => IncidentModel::STATUS_PENDING,
+            'pending_at'         => date('Y-m-d H:i:s'),
             'called_at'          => $calledAt,
             'incident_type_id'   => $input['incident_type_id'],
             'incident_subtype_id'=> $input['incident_subtype_id'],
@@ -116,11 +117,29 @@ final class IncidentService
             'notice_flag'        => $input['notice_flag'] ? 1 : 0,
             'dl_flag'            => $input['dl_flag'] ? 1 : 0,
             'cameras_flag'       => $input['cameras_flag'] ? 1 : 0,
+            'pel_flag'       => $input['pel_flag'] ? 1 : 0,
+            'avper_flag'       => $input['avper_flag'] ? 1 : 0,
+            'avtel_flag'       => $input['avtel_flag'] ? 1 : 0,
             'actual_at'          => ($input['actual_at'] ?? null) !== null ? region_to_utc((string) $input['actual_at']) : null,
             'updated_by'         => $userId,
         ];
 
         // Sección Ubicación (opcional).
+        // Para terminar la captura, la ubicación debe estar completa (Entre calles y Referencia son opcionales).
+        $location = is_array($input['location'] ?? null) ? $input['location'] : [];
+        $missing  = [];
+
+        foreach (['location' => 'Ubicación', 'neighborhood' => 'Colonia', 'municipality' => 'Municipio', 'locality' => 'Localidad',
+                  'state' => 'Entidad', 'latitude' => 'Latitud', 'longitude' => 'Longitud'] as $field => $label) {
+            if (trim((string) ($location[$field] ?? '')) === '') {
+                $missing[] = $label;
+            }
+        }
+
+        if ($missing !== []) {
+            throw new InvalidArgumentException('Para terminar la captura falta la ubicación: ' . implode(', ', $missing) . '.');
+        }
+
         $data += $this->locationData(is_array($input['location'] ?? null) ? $input['location'] : []);
 
         // Sección Persona reportante (opcional).
@@ -190,21 +209,14 @@ final class IncidentService
      * @throws InvalidArgumentException|RuntimeException
      */
     /**
-     * Registra una persona desaparecida del incidente. No se puede en un folio cancelado.
+     * Valida y prepara los datos de un desaparecido (para agregarlo o editarlo).
      *
-     * @param array<string, mixed> $person
+     * @param array<string, mixed> $input
      *
-     * @return array{id: int, created_at: string}
+     * @return array<string, mixed>
      */
-    public function addMissingPerson(int $incidentId, array $person, int $userId, ?int $dispatchId = null): array
+    private function prepareMissingPerson(array $input): array
     {
-        $incident = model(IncidentModel::class)->find($incidentId) ?? throw new RuntimeException('Incidente no encontrado.');
-        $this->guardDispatchWrite($dispatchId, $userId);
-
-        if ($incident['status'] === IncidentModel::STATUS_CANCELLED) {
-            throw new RuntimeException('No se pueden registrar desaparecidos en un folio cancelado.');
-        }
-
         // campo => [longitud máxima, etiqueta, obligatorio]
         $texts = [
             'first_name'           => [120, 'Nombre', true],
@@ -220,7 +232,7 @@ final class IncidentService
         $data = [];
 
         foreach ($texts as $field => [$max, $label, $required]) {
-            $value = trim((string) ($person[$field] ?? ''));
+            $value = trim((string) ($input[$field] ?? ''));
 
             if ($required && $value === '') {
                 throw new InvalidArgumentException("{$label} es obligatorio.");
@@ -233,7 +245,7 @@ final class IncidentService
             $data[$field] = $value === '' ? null : $value;
         }
 
-        $sex = trim((string) ($person['sex'] ?? ''));
+        $sex = trim((string) ($input['sex'] ?? ''));
 
         if ($sex !== '' && ! in_array($sex, self::REPORTER_SEXES, true)) {
             throw new InvalidArgumentException('Sexo: elige una opción de la lista.');
@@ -241,7 +253,7 @@ final class IncidentService
 
         $data['sex'] = $sex === '' ? null : $sex;
 
-        $age = trim((string) ($person['age'] ?? ''));
+        $age = trim((string) ($input['age'] ?? ''));
 
         if ($age !== '' && (! ctype_digit($age) || (int) $age > 120)) {
             throw new InvalidArgumentException('Edad: debe ser un número entero entre 0 y 120.');
@@ -249,35 +261,18 @@ final class IncidentService
 
         $data['age'] = $age === '' ? null : (int) $age;
 
-        $createdAt = date('Y-m-d H:i:s');
-        $data     += ['incident_id' => $incidentId, 'dispatch_id' => $dispatchId, 'created_by' => $userId, 'created_at' => $createdAt];
-
-        $model = model(\App\Models\MissingPersonModel::class);
-        $model->insert($data);
-        $id = (int) $model->getInsertID();
-
-        service('audit')->created('missing_persons', $id, ['incident_id' => $incidentId, 'first_name' => $data['first_name']]);
-
-        return ['id' => $id, 'created_at' => $createdAt];
+        return $data;
     }
 
     /**
-     * Registra una extorsión del incidente. Los campos de catálogo deben existir en su catálogo;
-     * la narración es obligatoria.
+     * Valida y prepara los datos de un extorsión (para agregarlo o editarlo).
      *
      * @param array<string, mixed> $input
      *
-     * @return array{id: int, created_at: string}
+     * @return array<string, mixed>
      */
-    public function addExtortion(int $incidentId, array $input, int $userId, ?int $dispatchId = null): array
+    private function prepareExtortion(array $input): array
     {
-        $incident = model(IncidentModel::class)->find($incidentId) ?? throw new RuntimeException('Incidente no encontrado.');
-        $this->guardDispatchWrite($dispatchId, $userId);
-
-        if ($incident['status'] === IncidentModel::STATUS_CANCELLED) {
-            throw new RuntimeException('No se pueden registrar extorsiones en un folio cancelado.');
-        }
-
         // Fecha y hora: se escriben en la zona de la región y se guardan en UTC.
         $occurred = str_replace('T', ' ', trim((string) ($input['occurred_at'] ?? '')));
 
@@ -383,72 +378,18 @@ final class IncidentService
             throw new InvalidArgumentException('La narración de hechos es obligatoria (máximo 5000 caracteres).');
         }
 
-        $createdAt = date('Y-m-d H:i:s');
-        $data      += [
-            'incident_id' => $incidentId,
-            'dispatch_id' => $dispatchId,
-            'occurred_at' => $occurredUtc,
-            'narrative'   => $narrative,
-            'created_by'  => $userId,
-            'created_at'  => $createdAt,
-        ];
-
-        $model = model(\App\Models\ExtortionModel::class);
-        $model->insert($data);
-        $id = (int) $model->getInsertID();
-
-        service('audit')->created('extortions', $id, ['incident_id' => $incidentId, 'occurred_at' => $occurredUtc]);
-
-        return ['id' => $id, 'created_at' => $createdAt];
+        return $data;
     }
 
     /**
-     * Liga dos incidentes (vínculo bidireccional). Devuelve false si ya estaban ligados.
-     */
-    public function linkIncidents(int $fromId, int $toId, int $userId): bool
-    {
-        if ($fromId === $toId) {
-            throw new InvalidArgumentException('Un incidente no se puede ligar consigo mismo.');
-        }
-
-        foreach ([$fromId, $toId] as $id) {
-            if (model(IncidentModel::class)->find($id) === null) {
-                throw new RuntimeException('Incidente no encontrado.');
-            }
-        }
-
-        [$a, $b] = $fromId < $toId ? [$fromId, $toId] : [$toId, $fromId];
-
-        $links = model(\App\Models\IncidentLinkModel::class);
-
-        if ($links->existsPair($a, $b)) {
-            return false;
-        }
-
-        $id = $links->insertLink($a, $b, $userId);
-
-        service('audit')->created('incident_links', $id, ['incident_a_id' => $a, 'incident_b_id' => $b]);
-
-        return true;
-    }
-
-    /**
-     * Registra un detenido del incidente. La edad se calcula con la fecha de nacimiento; el nombre y cargo del
-     * oficial se copian al registro.
+     * Valida y prepara los datos de un detenido (para agregarlo o editarlo).
      *
      * @param array<string, mixed> $input
      *
-     * @return array{id: int, created_at: string}
+     * @return array<string, mixed>
      */
-    public function addDetainee(int $incidentId, array $input, int $userId, ?int $dispatchId = null): array
+    private function prepareDetained(array $input): array
     {
-        $incident = model(IncidentModel::class)->find($incidentId) ?? throw new RuntimeException('Incidente no encontrado.');
-        $this->guardDispatchWrite($dispatchId, $userId);
-
-        if ($incident['status'] === IncidentModel::STATUS_CANCELLED) {
-            throw new RuntimeException('No se pueden registrar detenidos en un folio cancelado.');
-        }
-
         $data = [];
 
         // Textos: campo => [longitud máxima, etiqueta].
@@ -596,44 +537,24 @@ final class IncidentService
             throw new InvalidArgumentException('La fecha y hora no son válidas.');
         }
 
-        $createdAt = date('Y-m-d H:i:s');
-        $data     += ['incident_id' => $incidentId, 'dispatch_id' => $dispatchId, 'created_by' => $userId, 'created_at' => $createdAt];
-
-        $model = model(\App\Models\DetainedModel::class);
-        $model->insert($data);
-        $id = (int) $model->getInsertID();
-
-        service('audit')->created('detainees', $id, ['incident_id' => $incidentId, 'first_name' => $data['first_name']]);
-
-        return ['id' => $id, 'created_at' => $createdAt];
+        return $data;
     }
 
     /**
-     * Registra un vehículo del incidente. Todos los campos son opcionales salvo la placa o alguna
-     * característica: al menos uno debe llenarse.
+     * Valida y prepara los datos de un vehículo (para agregarlo o editarlo).
      *
      * @param array<string, mixed> $input
      *
-     * @return array{id: int, created_at: string}
+     * @return array<string, mixed>
      */
-    public function addVehicle(int $incidentId, array $input, int $userId, ?int $dispatchId = null): array
+    private function prepareVehicle(array $input): array
     {
-        $incident = model(IncidentModel::class)->find($incidentId) ?? throw new RuntimeException('Incidente no encontrado.');
-        $this->guardDispatchWrite($dispatchId, $userId);
-
-        if ($incident['status'] === IncidentModel::STATUS_CANCELLED) {
-            throw new RuntimeException('No se pueden registrar vehículos en un folio cancelado.');
-        }
-
         // campo => [longitud máxima, etiqueta]
         $texts = [
             'plate'                => [20, 'Placa'],
-            'plate_state'          => [120, 'Estado que emite la placa'],
-            'vehicle_type'         => [80, 'Tipo'],
-            'brand'                => [80, 'Marca'],
-            'model'                => [80, 'Modelo'],
             'color'                => [60, 'Color'],
             'serial_number'        => [40, 'Número de serie'],
+            'model'                => [80, 'Modelo'],
             'physical_description' => [1000, 'Características físicas'],
         ];
 
@@ -649,6 +570,29 @@ final class IncidentService
             $data[$field] = $value === '' ? null : $value;
         }
 
+        // Campos de catálogo: vacío, o un id que exista en su catálogo.
+        $catalogs = [
+            'plate_state_id'  => ['vehicle_plate_states', 'Estado que emite la placa'],
+            'vehicle_type_id' => ['vehicle_types', 'Tipo'],
+            'brand_id'        => ['vehicle_brands', 'Marca'],
+        ];
+
+        foreach ($catalogs as $field => [$table, $label]) {
+            $value = trim((string) ($input[$field] ?? ''));
+
+            if ($value === '') {
+                $data[$field] = null;
+
+                continue;
+            }
+
+            if (! ctype_digit($value) || ! \App\Models\CatalogModel::forTable($table)->exists((int) $value)) {
+                throw new InvalidArgumentException("{$label}: elige una opción del catálogo.");
+            }
+
+            $data[$field] = (int) $value;
+        }
+
         $year = trim((string) ($input['year'] ?? ''));
 
         if ($year !== '' && (! ctype_digit($year) || (int) $year < 1900 || (int) $year > (int) date('Y') + 1)) {
@@ -661,35 +605,18 @@ final class IncidentService
             throw new InvalidArgumentException('Captura al menos la placa o una característica del vehículo.');
         }
 
-        $createdAt = date('Y-m-d H:i:s');
-        $data     += ['incident_id' => $incidentId, 'dispatch_id' => $dispatchId, 'created_by' => $userId, 'created_at' => $createdAt];
-
-        $model = model(\App\Models\VehicleModel::class);
-        $model->insert($data);
-        $id = (int) $model->getInsertID();
-
-        service('audit')->created('vehicles', $id, ['incident_id' => $incidentId, 'plate' => $data['plate']]);
-
-        return ['id' => $id, 'created_at' => $createdAt];
+        return $data;
     }
 
     /**
-     * Registra un herido del incidente. Campos de catálogo deben existir; las fechas se guardan en UTC y la
-     * llegada al hospital no puede ser anterior al inicio del traslado.
+     * Valida y prepara los datos de un herido (para agregarlo o editarlo).
      *
      * @param array<string, mixed> $input
      *
-     * @return array{id: int, created_at: string}
+     * @return array<string, mixed>
      */
-    public function addInjured(int $incidentId, array $input, int $userId, ?int $dispatchId = null): array
+    private function prepareInjured(array $input): array
     {
-        $incident = model(IncidentModel::class)->find($incidentId) ?? throw new RuntimeException('Incidente no encontrado.');
-        $this->guardDispatchWrite($dispatchId, $userId);
-
-        if ($incident['status'] === IncidentModel::STATUS_CANCELLED) {
-            throw new RuntimeException('No se pueden registrar heridos en un folio cancelado.');
-        }
-
         $data = [];
 
         // Catálogos: campo => [tabla, etiqueta]. Vacío, o un id que exista en el catálogo.
@@ -799,6 +726,424 @@ final class IncidentService
             throw new InvalidArgumentException('La llegada al hospital no puede ser anterior al inicio del traslado.');
         }
 
+        return $data;
+    }
+
+    /**
+     * Registra una persona desaparecida del incidente. No se puede en un folio cancelado.
+     *
+     * @param array<string, mixed> $person
+     *
+     * @return array{id: int, created_at: string}
+     */
+    public function addMissingPerson(int $incidentId, array $person, int $userId, ?int $dispatchId = null): array
+    {
+        $incident = model(IncidentModel::class)->find($incidentId) ?? throw new RuntimeException('Incidente no encontrado.');
+        $this->assertAvisosAllowed($incidentId, $dispatchId, $userId);
+
+        if ($incident['status'] === IncidentModel::STATUS_CANCELLED) {
+            throw new RuntimeException('No se pueden registrar desaparecidos en un folio cancelado.');
+        }
+
+        $data = $this->prepareMissingPerson($person);
+
+        $createdAt = date('Y-m-d H:i:s');
+        $data     += ['incident_id' => $incidentId, 'dispatch_id' => $dispatchId, 'created_by' => $userId, 'created_at' => $createdAt];
+
+        $model = model(\App\Models\MissingPersonModel::class);
+        $model->insert($data);
+        $id = (int) $model->getInsertID();
+
+        service('audit')->created('missing_persons', $id, ['incident_id' => $incidentId, 'first_name' => $data['first_name']]);
+
+        return ['id' => $id, 'created_at' => $createdAt];
+    }
+
+    /**
+     * Registra una extorsión del incidente. Los campos de catálogo deben existir en su catálogo;
+     * la narración es obligatoria.
+     *
+     * @param array<string, mixed> $input
+     *
+     * @return array{id: int, created_at: string}
+     */
+    public function addExtortion(int $incidentId, array $input, int $userId, ?int $dispatchId = null): array
+    {
+        $incident = model(IncidentModel::class)->find($incidentId) ?? throw new RuntimeException('Incidente no encontrado.');
+        $this->assertAvisosAllowed($incidentId, $dispatchId, $userId);
+
+        if ($incident['status'] === IncidentModel::STATUS_CANCELLED) {
+            throw new RuntimeException('No se pueden registrar extorsiones en un folio cancelado.');
+        }
+
+        $data = $this->prepareExtortion($input);
+
+        $createdAt = date('Y-m-d H:i:s');
+        $data      += [
+            'incident_id' => $incidentId,
+            'dispatch_id' => $dispatchId,
+            'occurred_at' => $occurredUtc,
+            'narrative'   => $narrative,
+            'created_by'  => $userId,
+            'created_at'  => $createdAt,
+        ];
+
+        $model = model(\App\Models\ExtortionModel::class);
+        $model->insert($data);
+        $id = (int) $model->getInsertID();
+
+        service('audit')->created('extortions', $id, ['incident_id' => $incidentId, 'occurred_at' => $occurredUtc]);
+
+        return ['id' => $id, 'created_at' => $createdAt];
+    }
+
+    /**
+     * Registro de Avisos que se puede consultar o cambiar: del mismo incidente y del mismo nivel (base o despacho).
+     *
+     * @return array<string, mixed>
+     *
+     * @throws RuntimeException
+     */
+    public function visibleRecord(string $modelClass, int $recordId, int $incidentId, ?int $dispatchId): array
+    {
+        $row = model($modelClass)->find($recordId);
+
+        $sameLevel = $dispatchId === null
+            ? $row !== null && $row['dispatch_id'] === null
+            : $row !== null && (int) $row['dispatch_id'] === $dispatchId;
+
+        if ($row === null || (int) $row['incident_id'] !== $incidentId || ! $sameLevel) {
+            throw new RuntimeException('Registro no encontrado.');
+        }
+
+        return $row;
+    }
+
+    /**
+     * Mismas reglas de Avisos que al agregar: el registro se cambia solo si el incidente no está cancelado.
+     *
+     * @return array<string, mixed>
+     *
+     * @throws InvalidArgumentException|RuntimeException
+     */
+    private function assertRecordEditable(string $modelClass, int $recordId, int $incidentId, int $userId, ?int $dispatchId): array
+    {
+        $this->assertAvisosAllowed($incidentId, $dispatchId, $userId);
+
+        $incident = model(IncidentModel::class)->find($incidentId) ?? throw new RuntimeException('Incidente no encontrado.');
+
+        if ($incident['status'] === IncidentModel::STATUS_CANCELLED) {
+            throw new RuntimeException('No se modifican registros de un folio cancelado.');
+        }
+
+        return $this->visibleRecord($modelClass, $recordId, $incidentId, $dispatchId);
+    }
+
+    /**
+     * Cambia un desaparecido ya registrado (mismas reglas de Avisos que al agregarlo).
+     *
+     * @param array<string, mixed> $input
+     *
+     * @throws InvalidArgumentException|RuntimeException
+     */
+    public function updateMissingPerson(int $recordId, int $incidentId, array $input, int $userId, ?int $dispatchId = null): void
+    {
+        $before = $this->assertRecordEditable(\App\Models\MissingPersonModel::class, $recordId, $incidentId, $userId, $dispatchId);
+        $data   = $this->prepareMissingPerson($input);
+
+        model(\App\Models\MissingPersonModel::class)->update($recordId, $data);
+
+        service('audit')->updated('missing_persons', $recordId, array_intersect_key($before, $data), $data);
+    }
+
+    /**
+     * Elimina un desaparecido registrado (mismas reglas de Avisos que al agregarlo).
+     *
+     * @throws InvalidArgumentException|RuntimeException
+     */
+    public function deleteMissingPerson(int $recordId, int $incidentId, int $userId, ?int $dispatchId = null): void
+    {
+        $before = $this->assertRecordEditable(\App\Models\MissingPersonModel::class, $recordId, $incidentId, $userId, $dispatchId);
+
+        model(\App\Models\MissingPersonModel::class)->delete($recordId);
+
+        service('audit')->deleted('missing_persons', $recordId, $before);
+    }
+
+    /**
+     * Cambia un extorsión ya registrado (mismas reglas de Avisos que al agregarlo).
+     *
+     * @param array<string, mixed> $input
+     *
+     * @throws InvalidArgumentException|RuntimeException
+     */
+    public function updateExtortion(int $recordId, int $incidentId, array $input, int $userId, ?int $dispatchId = null): void
+    {
+        $before = $this->assertRecordEditable(\App\Models\ExtortionModel::class, $recordId, $incidentId, $userId, $dispatchId);
+        $data   = $this->prepareExtortion($input);
+
+        model(\App\Models\ExtortionModel::class)->update($recordId, $data);
+
+        service('audit')->updated('extortions', $recordId, array_intersect_key($before, $data), $data);
+    }
+
+    /**
+     * Elimina un extorsión registrado (mismas reglas de Avisos que al agregarlo).
+     *
+     * @throws InvalidArgumentException|RuntimeException
+     */
+    public function deleteExtortion(int $recordId, int $incidentId, int $userId, ?int $dispatchId = null): void
+    {
+        $before = $this->assertRecordEditable(\App\Models\ExtortionModel::class, $recordId, $incidentId, $userId, $dispatchId);
+
+        model(\App\Models\ExtortionModel::class)->delete($recordId);
+
+        service('audit')->deleted('extortions', $recordId, $before);
+    }
+
+    /**
+     * Cambia un detenido ya registrado (mismas reglas de Avisos que al agregarlo).
+     *
+     * @param array<string, mixed> $input
+     *
+     * @throws InvalidArgumentException|RuntimeException
+     */
+    public function updateDetained(int $recordId, int $incidentId, array $input, int $userId, ?int $dispatchId = null): void
+    {
+        $before = $this->assertRecordEditable(\App\Models\DetainedModel::class, $recordId, $incidentId, $userId, $dispatchId);
+        $data   = $this->prepareDetained($input);
+
+        model(\App\Models\DetainedModel::class)->update($recordId, $data);
+
+        service('audit')->updated('detainees', $recordId, array_intersect_key($before, $data), $data);
+    }
+
+    /**
+     * Elimina un detenido registrado (mismas reglas de Avisos que al agregarlo).
+     *
+     * @throws InvalidArgumentException|RuntimeException
+     */
+    public function deleteDetained(int $recordId, int $incidentId, int $userId, ?int $dispatchId = null): void
+    {
+        $before = $this->assertRecordEditable(\App\Models\DetainedModel::class, $recordId, $incidentId, $userId, $dispatchId);
+
+        model(\App\Models\DetainedModel::class)->delete($recordId);
+
+        service('audit')->deleted('detainees', $recordId, $before);
+    }
+
+    /**
+     * Cambia un vehículo ya registrado (mismas reglas de Avisos que al agregarlo).
+     *
+     * @param array<string, mixed> $input
+     *
+     * @throws InvalidArgumentException|RuntimeException
+     */
+    public function updateVehicle(int $recordId, int $incidentId, array $input, int $userId, ?int $dispatchId = null): void
+    {
+        $before = $this->assertRecordEditable(\App\Models\VehicleModel::class, $recordId, $incidentId, $userId, $dispatchId);
+        $data   = $this->prepareVehicle($input);
+
+        model(\App\Models\VehicleModel::class)->update($recordId, $data);
+
+        service('audit')->updated('vehicles', $recordId, array_intersect_key($before, $data), $data);
+    }
+
+    /**
+     * Elimina un vehículo registrado (mismas reglas de Avisos que al agregarlo).
+     *
+     * @throws InvalidArgumentException|RuntimeException
+     */
+    public function deleteVehicle(int $recordId, int $incidentId, int $userId, ?int $dispatchId = null): void
+    {
+        $before = $this->assertRecordEditable(\App\Models\VehicleModel::class, $recordId, $incidentId, $userId, $dispatchId);
+
+        model(\App\Models\VehicleModel::class)->delete($recordId);
+
+        service('audit')->deleted('vehicles', $recordId, $before);
+    }
+
+    /**
+     * Cambia un herido ya registrado (mismas reglas de Avisos que al agregarlo).
+     *
+     * @param array<string, mixed> $input
+     *
+     * @throws InvalidArgumentException|RuntimeException
+     */
+    public function updateInjured(int $recordId, int $incidentId, array $input, int $userId, ?int $dispatchId = null): void
+    {
+        $before = $this->assertRecordEditable(\App\Models\InjuredModel::class, $recordId, $incidentId, $userId, $dispatchId);
+        $data   = $this->prepareInjured($input);
+
+        model(\App\Models\InjuredModel::class)->update($recordId, $data);
+
+        service('audit')->updated('injured', $recordId, array_intersect_key($before, $data), $data);
+    }
+
+    /**
+     * Elimina un herido registrado (mismas reglas de Avisos que al agregarlo).
+     *
+     * @throws InvalidArgumentException|RuntimeException
+     */
+    public function deleteInjured(int $recordId, int $incidentId, int $userId, ?int $dispatchId = null): void
+    {
+        $before = $this->assertRecordEditable(\App\Models\InjuredModel::class, $recordId, $incidentId, $userId, $dispatchId);
+
+        model(\App\Models\InjuredModel::class)->delete($recordId);
+
+        service('audit')->deleted('injured', $recordId, $before);
+    }
+
+    /**
+     * Elimina un adjunto: el registro y el archivo guardado.
+     *
+     * @throws InvalidArgumentException|RuntimeException
+     */
+    public function deleteAttachment(int $recordId, int $incidentId, int $userId, ?int $dispatchId = null): void
+    {
+        $before = $this->assertRecordEditable(\App\Models\IncidentAttachmentModel::class, $recordId, $incidentId, $userId, $dispatchId);
+
+        // Borrado lógico: el registro y su archivo se conservan en la base de datos y en el disco.
+        model(\App\Models\IncidentAttachmentModel::class)->delete($recordId);
+
+        service('audit')->deleted('incident_attachments', $recordId, [
+            'incident_id'   => $incidentId,
+            'original_name' => $before['original_name'],
+        ]);
+    }
+
+    /**
+     * Desliga dos incidentes ligados. Igual que ligar: es un dato de Avisos.
+     *
+     * @throws InvalidArgumentException|RuntimeException
+     */
+    public function unlinkIncidents(int $fromId, int $toId, int $userId): void
+    {
+        $this->assertAvisosAllowed($fromId, null, $userId);
+
+        [$a, $b] = $fromId < $toId ? [$fromId, $toId] : [$toId, $fromId];
+
+        $links = model(\App\Models\IncidentLinkModel::class);
+        $link  = $links->findPair($a, $b) ?? throw new RuntimeException('Estos incidentes no están ligados.');
+
+        $links->deletePair($a, $b);
+
+        service('audit')->deleted('incident_links', (int) $link['id'], ['incident_a_id' => $a, 'incident_b_id' => $b]);
+    }
+
+    /**
+     * Liga dos incidentes (vínculo bidireccional). Devuelve false si ya estaban ligados.
+     */
+    public function linkIncidents(int $fromId, int $toId, int $userId): bool
+    {
+        if ($fromId === $toId) {
+            throw new InvalidArgumentException('Un incidente no se puede ligar consigo mismo.');
+        }
+
+        $this->assertAvisosAllowed($fromId, null, $userId);
+
+        foreach ([$fromId, $toId] as $id) {
+            if (model(IncidentModel::class)->find($id) === null) {
+                throw new RuntimeException('Incidente no encontrado.');
+            }
+        }
+
+        [$a, $b] = $fromId < $toId ? [$fromId, $toId] : [$toId, $fromId];
+
+        $links = model(\App\Models\IncidentLinkModel::class);
+
+        if ($links->existsPair($a, $b)) {
+            return false;
+        }
+
+        $id = $links->insertLink($a, $b, $userId);
+
+        service('audit')->created('incident_links', $id, ['incident_a_id' => $a, 'incident_b_id' => $b]);
+
+        return true;
+    }
+
+    /**
+     * Registra un detenido del incidente. La edad se calcula con la fecha de nacimiento; el nombre y cargo del
+     * oficial se copian al registro.
+     *
+     * @param array<string, mixed> $input
+     *
+     * @return array{id: int, created_at: string}
+     */
+    public function addDetainee(int $incidentId, array $input, int $userId, ?int $dispatchId = null): array
+    {
+        $incident = model(IncidentModel::class)->find($incidentId) ?? throw new RuntimeException('Incidente no encontrado.');
+        $this->assertAvisosAllowed($incidentId, $dispatchId, $userId);
+
+        if ($incident['status'] === IncidentModel::STATUS_CANCELLED) {
+            throw new RuntimeException('No se pueden registrar detenidos en un folio cancelado.');
+        }
+
+        $data = $this->prepareDetained($input);
+
+        $createdAt = date('Y-m-d H:i:s');
+        $data     += ['incident_id' => $incidentId, 'dispatch_id' => $dispatchId, 'created_by' => $userId, 'created_at' => $createdAt];
+
+        $model = model(\App\Models\DetainedModel::class);
+        $model->insert($data);
+        $id = (int) $model->getInsertID();
+
+        service('audit')->created('detainees', $id, ['incident_id' => $incidentId, 'first_name' => $data['first_name']]);
+
+        return ['id' => $id, 'created_at' => $createdAt];
+    }
+
+    /**
+     * Registra un vehículo del incidente. Todos los campos son opcionales salvo la placa o alguna
+     * característica: al menos uno debe llenarse.
+     *
+     * @param array<string, mixed> $input
+     *
+     * @return array{id: int, created_at: string}
+     */
+    public function addVehicle(int $incidentId, array $input, int $userId, ?int $dispatchId = null): array
+    {
+        $incident = model(IncidentModel::class)->find($incidentId) ?? throw new RuntimeException('Incidente no encontrado.');
+        $this->assertAvisosAllowed($incidentId, $dispatchId, $userId);
+
+        if ($incident['status'] === IncidentModel::STATUS_CANCELLED) {
+            throw new RuntimeException('No se pueden registrar vehículos en un folio cancelado.');
+        }
+
+        $data = $this->prepareVehicle($input);
+
+        $createdAt = date('Y-m-d H:i:s');
+        $data     += ['incident_id' => $incidentId, 'dispatch_id' => $dispatchId, 'created_by' => $userId, 'created_at' => $createdAt];
+
+        $model = model(\App\Models\VehicleModel::class);
+        $model->insert($data);
+        $id = (int) $model->getInsertID();
+
+        service('audit')->created('vehicles', $id, ['incident_id' => $incidentId, 'plate' => $data['plate']]);
+
+        return ['id' => $id, 'created_at' => $createdAt];
+    }
+
+    /**
+     * Registra un herido del incidente. Campos de catálogo deben existir; las fechas se guardan en UTC y la
+     * llegada al hospital no puede ser anterior al inicio del traslado.
+     *
+     * @param array<string, mixed> $input
+     *
+     * @return array{id: int, created_at: string}
+     */
+    public function addInjured(int $incidentId, array $input, int $userId, ?int $dispatchId = null): array
+    {
+        $incident = model(IncidentModel::class)->find($incidentId) ?? throw new RuntimeException('Incidente no encontrado.');
+        $this->assertAvisosAllowed($incidentId, $dispatchId, $userId);
+
+        if ($incident['status'] === IncidentModel::STATUS_CANCELLED) {
+            throw new RuntimeException('No se pueden registrar heridos en un folio cancelado.');
+        }
+
+        $data = $this->prepareInjured($input);
+
         $createdAt = date('Y-m-d H:i:s');
         $data     += ['incident_id' => $incidentId, 'dispatch_id' => $dispatchId, 'created_by' => $userId, 'created_at' => $createdAt];
 
@@ -825,7 +1170,7 @@ final class IncidentService
     public function addAttachment(int $incidentId, \CodeIgniter\HTTP\Files\UploadedFile $file, string $description, int $userId, ?int $dispatchId = null): array
     {
         $incident = model(IncidentModel::class)->find($incidentId) ?? throw new RuntimeException('Incidente no encontrado.');
-        $this->guardDispatchWrite($dispatchId, $userId);
+        $this->assertAvisosAllowed($incidentId, $dispatchId, $userId);
 
         if ($incident['status'] === IncidentModel::STATUS_CANCELLED) {
             throw new RuntimeException('No se pueden agregar adjuntos a un folio cancelado.');
@@ -950,6 +1295,8 @@ final class IncidentService
             throw new RuntimeException('No se pueden agregar corporaciones a un folio cancelado.');
         }
 
+        $this->assertNotPending($incidentId, null);
+
         if (model(\App\Models\CorporationModel::class)->find($corporationId) === null) {
             throw new InvalidArgumentException('La corporación no existe.');
         }
@@ -1054,6 +1401,43 @@ final class IncidentService
     }
 
     /**
+     * Incidente Activo: el despachador asignado guarda los datos base cada vez que cambia uno
+     * (tipo, subtipo, prioridad, modo, indicadores, fecha real, ubicación y persona reportante).
+     *
+     * @param array<string, mixed> $input
+     */
+    public function saveActiveBase(int $id, array $input, int $userId): void
+    {
+        $model  = model(IncidentModel::class);
+        $before = $model->find($id) ?? throw new RuntimeException('Incidente no encontrado.');
+
+        if ($before['status'] !== IncidentModel::STATUS_ACTIVE || (int) $before['assigned_to'] !== $userId) {
+            throw new RuntimeException('Solo el despachador asignado puede modificar los datos de este incidente.');
+        }
+
+        $this->validate($input);
+
+        $data = [
+            'incident_type_id'    => $input['incident_type_id'],
+            'incident_subtype_id' => $input['incident_subtype_id'],
+            'priority'            => $input['priority'],
+            'reception_mode_id'   => $input['reception_mode_id'],
+            'relevant'            => $input['relevant'] ? 1 : 0,
+            'reviewed'            => $input['reviewed'] ? 1 : 0,
+            'happening'           => $input['happening'] ? 1 : 0,
+            'actual_at'           => ($input['actual_at'] ?? null) !== null ? region_to_utc((string) $input['actual_at']) : null,
+            'updated_by'          => $userId,
+        ];
+
+        $data += $this->locationData(is_array($input['location'] ?? null) ? $input['location'] : []);
+        $data += $this->reporterData(is_array($input['reporter'] ?? null) ? $input['reporter'] : []);
+
+        $model->update($id, $data);
+
+        service('audit')->updated('incidents', $id, array_intersect_key($before, $data), $data);
+    }
+
+    /**
      * Supervisor: quien tiene el permiso incidents.supervise puede editar cualquier incidente en cualquier estado.
      */
     private function canSupervise(): bool
@@ -1061,6 +1445,56 @@ final class IncidentService
         $user = auth()->user();
 
         return $user !== null && $user->can('incidents.supervise');
+    }
+
+    /**
+     * Nada de un incidente Pendiente se agrega ni se edita: primero se toma. Si la acción es de un hijo, se mira el hijo.
+     */
+    private function assertNotPending(int $incidentId, ?int $dispatchId): void
+    {
+        $row = $dispatchId !== null
+            ? model(\App\Models\IncidentDispatchModel::class)->find($dispatchId)
+            : model(IncidentModel::class)->find($incidentId);
+
+        if ($row !== null && $row['status'] === IncidentModel::STATUS_PENDING) {
+            throw new RuntimeException('El incidente está Pendiente: tómalo antes de agregar o editar información.');
+        }
+    }
+
+    /**
+     * Avisos (desaparecidos, adjuntos, extorsiones, heridos, detenidos, vehículos y ligados): solo el despachador
+     * asignado o el superadmin. En captura, el creador del incidente base.
+     */
+    private function assertAvisosAllowed(int $incidentId, ?int $dispatchId, int $userId): void
+    {
+        // Pendiente: nada de Avisos hasta que un despachador lo tome.
+        $this->assertNotPending($incidentId, $dispatchId);
+
+        // Avisos: el supervisor (salvo cancelado) y el despachador asignado de un incidente o despacho Activo.
+        // El operador que captura no modifica Avisos.
+        $base = model(IncidentModel::class)->find($incidentId);
+        $row  = $dispatchId !== null ? model(\App\Models\IncidentDispatchModel::class)->find($dispatchId) : $base;
+
+        if ($row !== null && $row['status'] !== IncidentModel::STATUS_CANCELLED && $this->canSupervise()) {
+            return;
+        }
+
+        if ($row !== null && $row['status'] === IncidentModel::STATUS_ACTIVE && (int) $row['assigned_to'] === $userId) {
+            return;
+        }
+
+        throw new RuntimeException('Solo el despachador asignado o el supervisor puede agregar información de Avisos.');
+    }
+
+    /**
+     * Un hijo de despacho Pendiente no se edita (unidades, Corporación, Avisos, notas) hasta que alguien lo toma:
+     * ni siquiera el supervisor salta esa regla.
+     *
+     * @param array<string, mixed> $dispatch
+     */
+    private function canSuperviseDispatch(array $dispatch): bool
+    {
+        return $this->canSupervise() && $dispatch['status'] !== IncidentModel::STATUS_PENDING;
     }
 
     /**
@@ -1077,6 +1511,8 @@ final class IncidentService
         if ($before['status'] === IncidentModel::STATUS_CANCELLED) {
             throw new RuntimeException('No se edita un folio cancelado.');
         }
+
+        $this->assertNotPending($id, null);
 
         // El tipo no cambia: se toma el del incidente.
         $input['incident_type_id'] = (int) $before['incident_type_id'];
@@ -1106,11 +1542,15 @@ final class IncidentService
      */
     private function guardDispatchWrite(?int $dispatchId, int $userId): void
     {
-        if ($dispatchId === null || $this->canSupervise()) {
+        if ($dispatchId === null) {
             return;
         }
 
         $row = model(\App\Models\IncidentDispatchModel::class)->find($dispatchId);
+
+        if ($row !== null && $this->canSuperviseDispatch($row)) {
+            return;
+        }
 
         if ($row === null || $row['status'] !== IncidentModel::STATUS_ACTIVE || (int) $row['assigned_to'] !== $userId) {
             throw new RuntimeException('Solo el despachador asignado puede agregar información a este despacho.');
@@ -1120,23 +1560,43 @@ final class IncidentService
     /**
      * Cancela un hijo de despacho (Pendiente o Activo) con su motivo de cancelación. Solo afecta a ese hijo.
      */
-    public function cancelDispatch(int $dispatchId, int $reasonId, int $userId): void
+    public function cancelDispatch(int $dispatchId, int $reasonId, int $userId, ?int $duplicateOf = null): void
     {
         $dispatches = model(\App\Models\IncidentDispatchModel::class);
         $row        = $dispatches->find($dispatchId) ?? throw new RuntimeException('Despacho no encontrado.');
 
-        if (! in_array($row['status'], [IncidentModel::STATUS_PENDING, IncidentModel::STATUS_ACTIVE], true)) {
-            throw new RuntimeException('Este despacho ya no se puede cancelar.');
+        if ($row['status'] !== IncidentModel::STATUS_ACTIVE) {
+            throw new RuntimeException('Solo se puede cancelar un despacho Activo.');
         }
 
-        if ($reasonId <= 0 || ! \App\Models\CatalogModel::forTable('cancel_reasons')->exists($reasonId)) {
+        if (! $this->canSuperviseDispatch($row) && (int) $row['assigned_to'] !== $userId) {
+            throw new RuntimeException('Solo el despachador responsable, un supervisor o superadmin puede cancelar.');
+        }
+
+        $reason = $reasonId > 0 ? \App\Models\CatalogModel::forTable('cancel_reasons')->find($reasonId) : null;
+
+        if ($reason === null) {
             throw new InvalidArgumentException('Elige el motivo de cancelación.');
+        }
+
+        $duplicateId = null;
+
+        if ($reason['name'] === 'Duplicado') {
+            $base     = model(IncidentModel::class)->find((int) $row['base_incident_id']) ?? throw new RuntimeException('Incidente no encontrado.');
+            $original = $duplicateOf !== null && $duplicateOf > 0 ? model(IncidentModel::class)->find($duplicateOf) : null;
+
+            if ($original === null || $duplicateOf === (int) $row['base_incident_id'] || (int) $original['emergency_service_id'] !== (int) $base['emergency_service_id']) {
+                throw new InvalidArgumentException('Elige el incidente original del que este es duplicado.');
+            }
+
+            $duplicateId = $duplicateOf;
         }
 
         $now = date('Y-m-d H:i:s');
         $dispatches->updateById($dispatchId, [
             'status'           => IncidentModel::STATUS_CANCELLED,
             'cancel_reason_id' => $reasonId,
+            'duplicate_of_id' => $duplicateId,
             'cancelled_at'     => $now,
             'cancelled_by'     => $userId,
             'updated_at'       => $now,
@@ -1145,13 +1605,14 @@ final class IncidentService
         service('audit')->updated('incident_dispatches', $dispatchId, ['status' => $row['status']], [
             'status'           => IncidentModel::STATUS_CANCELLED,
             'cancel_reason_id' => $reasonId,
+            'duplicate_of_id' => $duplicateId,
         ]);
     }
 
     /**
      * Cierra un hijo de despacho Activo con su motivo de cierre. Solo lo hace su despachador asignado.
      */
-    public function closeDispatch(int $dispatchId, int $reasonId, int $userId): void
+    public function closeDispatch(int $dispatchId, int $reasonId, int $userId, ?int $duplicateOf = null): void
     {
         $dispatches = model(\App\Models\IncidentDispatchModel::class);
         $row        = $dispatches->find($dispatchId) ?? throw new RuntimeException('Despacho no encontrado.');
@@ -1160,14 +1621,30 @@ final class IncidentService
             throw new RuntimeException('Solo el despachador asignado puede cerrar este despacho.');
         }
 
-        if ($reasonId <= 0 || ! \App\Models\CatalogModel::forTable('close_reasons')->exists($reasonId)) {
+        $reason = $reasonId > 0 ? \App\Models\CatalogModel::forTable('close_reasons')->find($reasonId) : null;
+
+        if ($reason === null) {
             throw new InvalidArgumentException('Elige el motivo de cierre.');
+        }
+
+        $duplicateId = null;
+
+        if ($reason['name'] === 'Duplicado') {
+            $base     = model(IncidentModel::class)->find((int) $row['base_incident_id']) ?? throw new RuntimeException('Incidente no encontrado.');
+            $original = $duplicateOf !== null && $duplicateOf > 0 ? model(IncidentModel::class)->find($duplicateOf) : null;
+
+            if ($original === null || $duplicateOf === (int) $row['base_incident_id'] || (int) $original['emergency_service_id'] !== (int) $base['emergency_service_id']) {
+                throw new InvalidArgumentException('Elige el incidente original del que este es duplicado.');
+            }
+
+            $duplicateId = $duplicateOf;
         }
 
         $now = date('Y-m-d H:i:s');
         $dispatches->updateById($dispatchId, [
             'status'          => IncidentModel::STATUS_CLOSED,
             'close_reason_id' => $reasonId,
+            'duplicate_of_id' => $duplicateId,
             'closed_at'       => $now,
             'closed_by'       => $userId,
             'updated_at'      => $now,
@@ -1176,6 +1653,7 @@ final class IncidentService
         service('audit')->updated('incident_dispatches', $dispatchId, ['status' => IncidentModel::STATUS_ACTIVE], [
             'status'          => IncidentModel::STATUS_CLOSED,
             'close_reason_id' => $reasonId,
+            'duplicate_of_id' => $duplicateId,
         ]);
     }
 
@@ -1184,12 +1662,12 @@ final class IncidentService
      * Inicio y fin se escriben en la zona de la región; el fin es opcional (vacío = aún no se sabe cuándo se libera).
      * No se asigna una unidad que tenga otra asignación sin liberar en ese periodo.
      */
-    public function assignUnit(int $dispatchId, int $unitId, string $startsAt, string $endsAt, int $userId): int
+    public function assignUnit(int $dispatchId, int $unitId, ?string $startsAt, string $endsAt, int $userId): int
     {
         $dispatch = model(\App\Models\IncidentDispatchModel::class)->find($dispatchId)
             ?? throw new RuntimeException('Despacho no encontrado.');
 
-        if (! $this->canSupervise() && ($dispatch['status'] !== IncidentModel::STATUS_ACTIVE || (int) $dispatch['assigned_to'] !== $userId)) {
+        if (! $this->canSuperviseDispatch($dispatch) && ($dispatch['status'] !== IncidentModel::STATUS_ACTIVE || (int) $dispatch['assigned_to'] !== $userId)) {
             throw new RuntimeException('Solo el despachador asignado puede asignar unidades a este despacho.');
         }
 
@@ -1201,7 +1679,8 @@ final class IncidentService
             throw new InvalidArgumentException('La unidad pertenece a otra corporación: solo puede asignarse a un despacho de su corporación.');
         }
 
-        $start = $this->localToUtc($startsAt, 'Inicio de la asignación');
+        // Sin inicio indicado, la asignación empieza en el momento en que se asigna la unidad.
+        $start = $startsAt === null || trim($startsAt) === '' ? gmdate('Y-m-d H:i:s') : $this->localToUtc($startsAt, 'Inicio de la asignación');
         $end   = trim($endsAt) === '' ? null : $this->localToUtc($endsAt, 'Fin de la asignación');
 
         if ($end !== null && $end <= $start) {
@@ -1237,7 +1716,7 @@ final class IncidentService
         $dispatch = model(\App\Models\IncidentDispatchModel::class)->find($dispatchId)
             ?? throw new RuntimeException('Despacho no encontrado.');
 
-        if (! $this->canSupervise() && ($dispatch['status'] !== IncidentModel::STATUS_ACTIVE || (int) $dispatch['assigned_to'] !== $userId)) {
+        if (! $this->canManageUnits((int) $dispatchId, $userId)) {
             throw new RuntimeException('Solo el despachador asignado puede liberar unidades de este despacho.');
         }
 
@@ -1257,6 +1736,85 @@ final class IncidentService
     }
 
     /**
+     * Indica si el usuario puede mover las unidades de un despacho (supervisor, o el despachador asignado con el despacho Activo).
+     */
+    public function canManageUnits(int $dispatchId, int $userId): bool
+    {
+        $dispatch = model(\App\Models\IncidentDispatchModel::class)->find($dispatchId);
+
+        if ($dispatch === null) {
+            return false;
+        }
+
+        return $this->canSuperviseDispatch($dispatch)
+            || ($dispatch['status'] === IncidentModel::STATUS_ACTIVE && (int) $dispatch['assigned_to'] === $userId);
+    }
+
+    /**
+     * Marca que una unidad asignada llegó al lugar (solo una vez, antes de terminar).
+     */
+    public function markUnitArrived(int $dispatchId, int $assignmentId, int $userId): void
+    {
+        if (! $this->canManageUnits($dispatchId, $userId)) {
+            throw new RuntimeException('Solo el despachador asignado puede cambiar el estado de las unidades de este despacho.');
+        }
+
+        $assignments = model(\App\Models\DispatchUnitAssignmentModel::class);
+        $assignment  = $assignments->findForDispatch($assignmentId, $dispatchId)
+            ?? throw new RuntimeException('Asignación no encontrada.');
+
+        $now = gmdate('Y-m-d H:i:s');
+
+        if ($assignment['ends_at'] !== null && $assignment['ends_at'] <= $now) {
+            throw new RuntimeException('Esta unidad ya está terminada.');
+        }
+
+        if ($assignment['arrived_at'] !== null) {
+            throw new RuntimeException('Esta unidad ya llegó al lugar.');
+        }
+
+        if ($assignment['started_at'] > $now) {
+            throw new RuntimeException('La asignación de esta unidad aún no ha iniciado.');
+        }
+
+        $assignments->markArrived($assignmentId, $now);
+
+        service('audit')->updated('dispatch_unit_assignments', $assignmentId, ['arrived_at' => null], ['arrived_at' => $now]);
+    }
+
+    /**
+     * Guarda el apoyo psicológico del incidente base. Solo operador y supervisor; un Pendiente no se edita.
+     */
+    public function saveSupport(int $incidentId, string $text, int $userId): void
+    {
+        $roles = model(\App\Models\AuthGroupUserModel::class)->rolesOfUser($userId);
+
+        if (array_intersect(['operador', 'supervisor'], $roles) === []) {
+            throw new RuntimeException('Solo operador y supervisor pueden editar el apoyo psicológico.');
+        }
+
+        $model  = model(IncidentModel::class);
+        $before = $model->find($incidentId) ?? throw new RuntimeException('Incidente no encontrado.');
+
+        if ($before['status'] === IncidentModel::STATUS_PENDING) {
+            throw new RuntimeException('Un incidente Pendiente no se edita hasta que un despachador lo tome.');
+        }
+
+        $text = trim($text);
+
+        if (mb_strlen($text) > 5000) {
+            throw new InvalidArgumentException('El apoyo psicológico admite máximo 5000 caracteres.');
+        }
+
+        $value = $text === '' ? null : $text;
+        $data  = ['psychological_support' => $value, 'updated_by' => $userId];
+
+        $model->update($incidentId, $data);
+
+        service('audit')->updated('incidents', $incidentId, ['psychological_support' => $before['psychological_support'] ?? null], ['psychological_support' => $value]);
+    }
+
+    /**
      * Agrega una nota a una asignación de unidad de un hijo de despacho.
      */
     public function addUnitAssignmentNote(int $dispatchId, int $assignmentId, string $note, int $userId): void
@@ -1273,11 +1831,23 @@ final class IncidentService
             throw new RuntimeException('Asignación no encontrada.');
         }
 
-        $id = model(\App\Models\DispatchUnitAssignmentNoteModel::class)->insertNote([
+        // Cada asignación tiene una sola nota: si ya existe, se reemplaza su texto.
+        $notes    = model(\App\Models\DispatchUnitAssignmentNoteModel::class);
+        $existing = $notes->findForAssignment($assignmentId);
+        $now      = date('Y-m-d H:i:s');
+
+        if ($existing !== null) {
+            $notes->updateNote((int) $existing['id'], ['note' => $note, 'created_by' => $userId, 'created_at' => $now]);
+            service('audit')->updated('dispatch_unit_assignment_notes', (int) $existing['id'], ['note' => $existing['note']], ['note' => $note]);
+
+            return;
+        }
+
+        $id = $notes->insertNote([
             'assignment_id' => $assignmentId,
             'note'          => $note,
             'created_by'    => $userId,
-            'created_at'    => date('Y-m-d H:i:s'),
+            'created_at'    => $now,
         ]);
 
         service('audit')->created('dispatch_unit_assignment_notes', $id, ['assignment_id' => $assignmentId]);
@@ -1336,34 +1906,11 @@ final class IncidentService
         $before = model(\App\Models\IncidentDispatchModel::class)->find($dispatchId)
             ?? throw new RuntimeException('Despacho no encontrado.');
 
-        if (! $this->canSupervise() && ($before['status'] !== IncidentModel::STATUS_ACTIVE || (int) $before['assigned_to'] !== $userId)) {
+        if (! $this->canSuperviseDispatch($before) && ($before['status'] !== IncidentModel::STATUS_ACTIVE || (int) $before['assigned_to'] !== $userId)) {
             throw new RuntimeException('Solo el despachador asignado puede guardar este despacho.');
         }
 
         $data = [];
-
-        $catalogs = [
-            'service_id' => ['incident_services', 'Servicio'],
-            'zone_id'    => ['zones', 'Zona'],
-            'subzone_id' => ['subzones', 'Subzona'],
-            'zc_id'      => ['zc_codes', 'ZC'],
-        ];
-
-        foreach ($catalogs as $field => [$table, $label]) {
-            $value = trim((string) ($input[$field] ?? ''));
-
-            if ($value === '') {
-                $data[$field] = null;
-
-                continue;
-            }
-
-            if (! ctype_digit($value) || ! \App\Models\CatalogModel::forTable($table)->exists((int) $value)) {
-                throw new InvalidArgumentException("{$label}: elige una opción del catálogo.");
-            }
-
-            $data[$field] = (int) $value;
-        }
 
         $notice = trim((string) ($input['corporation_notice'] ?? ''));
 
@@ -1376,6 +1923,9 @@ final class IncidentService
         $data['notice_flag']        = ($input['notice_flag'] ?? false) ? 1 : 0;
         $data['dl_flag']            = ($input['dl_flag'] ?? false) ? 1 : 0;
         $data['cameras_flag']       = ($input['cameras_flag'] ?? false) ? 1 : 0;
+        $data['pel_flag']       = ($input['pel_flag'] ?? false) ? 1 : 0;
+        $data['avper_flag']       = ($input['avper_flag'] ?? false) ? 1 : 0;
+        $data['avtel_flag']       = ($input['avtel_flag'] ?? false) ? 1 : 0;
         $data['updated_at']         = date('Y-m-d H:i:s');
 
         model(\App\Models\IncidentDispatchModel::class)->updateById($dispatchId, $data);
@@ -1476,6 +2026,9 @@ final class IncidentService
         $data['notice_flag']        = ($input['notice_flag'] ?? false) ? 1 : 0;
         $data['dl_flag']            = ($input['dl_flag'] ?? false) ? 1 : 0;
         $data['cameras_flag']       = ($input['cameras_flag'] ?? false) ? 1 : 0;
+        $data['pel_flag']       = ($input['pel_flag'] ?? false) ? 1 : 0;
+        $data['avper_flag']       = ($input['avper_flag'] ?? false) ? 1 : 0;
+        $data['avtel_flag']       = ($input['avtel_flag'] ?? false) ? 1 : 0;
         $data['updated_by']         = $userId;
 
         $model->update($incidentId, $data);
@@ -1491,7 +2044,18 @@ final class IncidentService
     public function addNote(int $incidentId, string $note, int $userId, ?int $dispatchId = null): array
     {
         $incident = model(IncidentModel::class)->find($incidentId) ?? throw new RuntimeException('Incidente no encontrado.');
-        $this->guardDispatchWrite($dispatchId, $userId);
+        // Las notas se agregan aun en Pendiente; el resto de la información, no.
+        $childRow = $dispatchId !== null ? model(\App\Models\IncidentDispatchModel::class)->find($dispatchId) : null;
+
+        $pending = $childRow !== null ? $childRow['status'] === IncidentModel::STATUS_PENDING : $incident['status'] === IncidentModel::STATUS_PENDING;
+
+        if ($pending && ! $this->canSupervise()) {
+            throw new RuntimeException('En un incidente Pendiente solo el supervisor o superadmin puede agregar notas.');
+        }
+
+        if (! $pending) {
+            $this->guardDispatchWrite($dispatchId, $userId);
+        }
 
         if ($incident['status'] === IncidentModel::STATUS_CANCELLED) {
             throw new RuntimeException('No se pueden agregar notas a un folio cancelado.');
@@ -1525,7 +2089,7 @@ final class IncidentService
         return ['id' => $id, 'created_at' => $createdAt];
     }
 
-    public function cancel(int $id, string $reason, int $userId): void
+    public function cancel(int $id, int $reasonId, ?int $duplicateOf, int $userId): void
     {
         $model  = model(IncidentModel::class);
         $before = $model->find($id) ?? throw new RuntimeException('Incidente no encontrado.');
@@ -1534,18 +2098,44 @@ final class IncidentService
             throw new RuntimeException('Este folio ya está cancelado.');
         }
 
-        $reason = trim($reason);
+        if ($before['status'] !== IncidentModel::STATUS_ACTIVE) {
+            throw new RuntimeException('Solo se puede cancelar un incidente Activo.');
+        }
 
-        if ($reason === '' || mb_strlen($reason) > 255) {
-            throw new InvalidArgumentException('Escribe el motivo de la cancelación (máximo 255 caracteres).');
+        if (! $this->canSupervise() && (int) ($before['assigned_to'] ?? 0) !== $userId) {
+            throw new RuntimeException('Solo el despachador responsable, un supervisor o superadmin puede cancelar.');
+        }
+
+        $reason = $reasonId > 0 ? \App\Models\CatalogModel::forTable('cancel_reasons')->find($reasonId) : null;
+
+        if ($reason === null) {
+            throw new InvalidArgumentException('Elige el motivo de cancelación.');
+        }
+
+        $duplicateId = null;
+
+        if ($reason['name'] === 'Duplicado') {
+            if ($duplicateOf === null || $duplicateOf <= 0) {
+                throw new InvalidArgumentException('Elige el incidente original del que este es duplicado.');
+            }
+
+            $original = $model->find($duplicateOf);
+
+            if ($original === null || $duplicateOf === $id || (int) $original['emergency_service_id'] !== (int) $before['emergency_service_id']) {
+                throw new InvalidArgumentException('El incidente original no es válido.');
+            }
+
+            $duplicateId = $duplicateOf;
         }
 
         $data = [
-            'status'        => IncidentModel::STATUS_CANCELLED,
-            'cancel_reason' => $reason,
-            'cancelled_at'  => date('Y-m-d H:i:s'),
-            'cancelled_by'  => $userId,
-            'updated_by'    => $userId,
+            'status'          => IncidentModel::STATUS_CANCELLED,
+            'cancel_reason'   => $reason['name'],
+            'cancel_reason_id' => $reasonId,
+            'duplicate_of_id' => $duplicateId,
+            'cancelled_at'    => date('Y-m-d H:i:s'),
+            'cancelled_by'    => $userId,
+            'updated_by'      => $userId,
         ];
 
         $model->update($id, $data);
@@ -1709,4 +2299,204 @@ final class IncidentService
             }
         }
     }
+
+    /**
+     * Valida y prepara los datos de un agresor (para agregarlo o editarlo).
+     *
+     * @param array<string, mixed> $input
+     *
+     * @return array<string, mixed>
+     */
+    private function prepareAggressor(array $input): array
+    {
+        // campo => [longitud máxima, etiqueta, obligatorio]
+        $texts = [
+            'first_name'           => [120, 'Nombre', true],
+            'second_name'          => [120, 'Segundo nombre', false],
+            'paternal_surname'     => [120, 'Apellido paterno', false],
+            'maternal_surname'     => [120, 'Apellido materno', false],
+            'notes'                => [1000, 'Notas', false],
+        ];
+
+        $data = [];
+
+        foreach ($texts as $field => [$max, $label, $required]) {
+            $value = trim((string) ($input[$field] ?? ''));
+
+            if ($required && $value === '') {
+                throw new InvalidArgumentException("{$label} es obligatorio.");
+            }
+
+            if (mb_strlen($value) > $max) {
+                throw new InvalidArgumentException("{$label}: máximo {$max} caracteres.");
+            }
+
+            $data[$field] = $value === '' ? null : $value;
+        }
+
+        $sex = trim((string) ($input['sex'] ?? ''));
+
+        if ($sex !== '' && ! in_array($sex, self::REPORTER_SEXES, true)) {
+            throw new InvalidArgumentException('Sexo: elige una opción de la lista.');
+        }
+
+        $data['sex'] = $sex === '' ? null : $sex;
+
+        $age = trim((string) ($input['age'] ?? ''));
+
+        if ($age !== '' && (! ctype_digit($age) || (int) $age > 120)) {
+            throw new InvalidArgumentException('Edad: debe ser un número entero entre 0 y 120.');
+        }
+
+        $data['age'] = $age === '' ? null : (int) $age;
+
+        return $data;
+    }
+
+    /**
+     * Registra una persona desaparecida del incidente. No se puede en un folio cancelado.
+     *
+     * @param array<string, mixed> $person
+     *
+     * @return array{id: int, created_at: string}
+     */
+    public function addAggressor(int $incidentId, array $person, int $userId, ?int $dispatchId = null): array
+    {
+        $incident = model(IncidentModel::class)->find($incidentId) ?? throw new RuntimeException('Incidente no encontrado.');
+        $this->assertAvisosAllowed($incidentId, $dispatchId, $userId);
+
+        if ($incident['status'] === IncidentModel::STATUS_CANCELLED) {
+            throw new RuntimeException('No se pueden registrar agresores en un folio cancelado.');
+        }
+
+        $data = $this->prepareAggressor($person);
+
+        $createdAt = date('Y-m-d H:i:s');
+        $data     += ['incident_id' => $incidentId, 'dispatch_id' => $dispatchId, 'created_by' => $userId, 'created_at' => $createdAt];
+
+        $model = model(\App\Models\AggressorModel::class);
+        $model->insert($data);
+        $id = (int) $model->getInsertID();
+
+        service('audit')->created('aggressors', $id, ['incident_id' => $incidentId, 'first_name' => $data['first_name']]);
+
+        return ['id' => $id, 'created_at' => $createdAt];
+    }
+
+    /**
+     * Cambia un agresor ya registrado (mismas reglas de Avisos que al agregarlo).
+     *
+     * @param array<string, mixed> $input
+     *
+     * @throws InvalidArgumentException|RuntimeException
+     */
+    public function updateAggressor(int $recordId, int $incidentId, array $input, int $userId, ?int $dispatchId = null): void
+    {
+        $before = $this->assertRecordEditable(\App\Models\AggressorModel::class, $recordId, $incidentId, $userId, $dispatchId);
+        $data   = $this->prepareAggressor($input);
+
+        model(\App\Models\AggressorModel::class)->update($recordId, $data);
+
+        service('audit')->updated('aggressors', $recordId, array_intersect_key($before, $data), $data);
+    }
+
+    /**
+     * Elimina un agresor registrado (mismas reglas de Avisos que al agregarlo).
+     *
+     * @throws InvalidArgumentException|RuntimeException
+     */
+    public function deleteAggressor(int $recordId, int $incidentId, int $userId, ?int $dispatchId = null): void
+    {
+        $before = $this->assertRecordEditable(\App\Models\AggressorModel::class, $recordId, $incidentId, $userId, $dispatchId);
+
+        model(\App\Models\AggressorModel::class)->delete($recordId);
+
+        service('audit')->deleted('aggressors', $recordId, $before);
+    }
+
+    /**
+     * Valida los datos de un vehículo robado: los de vehículo, más último lugar donde se vio y si fue con violencia.
+     *
+     * @param array<string, mixed> $input
+     *
+     * @return array<string, mixed>
+     */
+    private function prepareStolenVehicle(array $input): array
+    {
+        $data = $this->prepareVehicle($input);
+
+        $lastSeen = trim((string) ($input['last_seen'] ?? ''));
+
+        if (mb_strlen($lastSeen) > 255) {
+            throw new InvalidArgumentException('Último lugar donde se vio: máximo 255 caracteres.');
+        }
+
+        $data['last_seen']            = $lastSeen === '' ? null : $lastSeen;
+        $data['stolen_with_violence'] = ($input['stolen_with_violence'] ?? '') === '1' ? 1 : 0;
+
+        return $data;
+    }
+
+    /**
+     * Cambia un vehículo robado ya registrado (mismas reglas de Avisos que al agregarlo).
+     *
+     * @param array<string, mixed> $input
+     *
+     * @throws InvalidArgumentException|RuntimeException
+     */
+    public function updateStolenVehicle(int $recordId, int $incidentId, array $input, int $userId, ?int $dispatchId = null): void
+    {
+        $before = $this->assertRecordEditable(\App\Models\StolenVehicleModel::class, $recordId, $incidentId, $userId, $dispatchId);
+        $data   = $this->prepareStolenVehicle($input);
+
+        model(\App\Models\StolenVehicleModel::class)->update($recordId, $data);
+
+        service('audit')->updated('stolen_vehicles', $recordId, array_intersect_key($before, $data), $data);
+    }
+
+    /**
+     * Elimina un vehículo robado registrado (mismas reglas de Avisos que al agregarlo).
+     *
+     * @throws InvalidArgumentException|RuntimeException
+     */
+    public function deleteStolenVehicle(int $recordId, int $incidentId, int $userId, ?int $dispatchId = null): void
+    {
+        $before = $this->assertRecordEditable(\App\Models\StolenVehicleModel::class, $recordId, $incidentId, $userId, $dispatchId);
+
+        model(\App\Models\StolenVehicleModel::class)->delete($recordId);
+
+        service('audit')->deleted('stolen_vehicles', $recordId, $before);
+    }
+
+    /**
+     * Registra un vehículo robado del incidente. Todos los campos son opcionales salvo la placa o alguna
+     * característica: al menos uno debe llenarse.
+     *
+     * @param array<string, mixed> $input
+     *
+     * @return array{id: int, created_at: string}
+     */
+    public function addStolenVehicle(int $incidentId, array $input, int $userId, ?int $dispatchId = null): array
+    {
+        $incident = model(IncidentModel::class)->find($incidentId) ?? throw new RuntimeException('Incidente no encontrado.');
+        $this->assertAvisosAllowed($incidentId, $dispatchId, $userId);
+
+        if ($incident['status'] === IncidentModel::STATUS_CANCELLED) {
+            throw new RuntimeException('No se pueden registrar vehículos robados en un folio cancelado.');
+        }
+
+        $data = $this->prepareStolenVehicle($input);
+
+        $createdAt = date('Y-m-d H:i:s');
+        $data     += ['incident_id' => $incidentId, 'dispatch_id' => $dispatchId, 'created_by' => $userId, 'created_at' => $createdAt];
+
+        $model = model(\App\Models\StolenVehicleModel::class);
+        $model->insert($data);
+        $id = (int) $model->getInsertID();
+
+        service('audit')->created('stolen_vehicles', $id, ['incident_id' => $incidentId, 'plate' => $data['plate']]);
+
+        return ['id' => $id, 'created_at' => $createdAt];
+    }
+
 }

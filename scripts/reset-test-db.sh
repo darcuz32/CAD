@@ -1,5 +1,5 @@
 #!/bin/bash
-# Reinicia la base de datos "cad" y deja el estado inicial de la app más datos de prueba.
+# Reinicia la base de datos "cad" y deja el estado inicial de la app: catálogos, corporaciones, tipos, unidades y usuarios.
 # Uso (desde la carpeta del proyecto): bash scripts/reset-test-db.sh
 # Requiere que MySQL esté iniciado. Destruye la base actual: haz un respaldo antes si lo necesitas.
 set -e
@@ -8,5 +8,5 @@ php spark migrate -n "CodeIgniter\Shield"
 php spark migrate -n "CodeIgniter\Settings"
 php spark migrate
 php spark db:seed InitialStateSeeder
-php spark db:seed MockDataSeeder
-echo "listo: estado inicial + datos de prueba (contraseña de los usuarios de prueba: Demo12345!)"
+php spark db:seed IncidentCatalogueSeeder
+echo "listo: estado inicial, catálogos, tipos de incidente, unidades y usuarios (contraseña: Demo12345!)"

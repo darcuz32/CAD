@@ -17,9 +17,16 @@ trait ScopedToDispatch
      */
     protected function whereVisible(BaseBuilder $builder, string $prefix, int $base, ?int $dispatch): BaseBuilder
     {
-        return $builder
+        $builder
             ->where($prefix . 'incident_id', $base)
             ->groupStart()->where($prefix . 'dispatch_id', null)->orWhere($prefix . 'dispatch_id', $dispatch)->groupEnd();
+
+        // Borrado lógico: los registros eliminados siguen en la base de datos, pero no se muestran.
+        if ($this->useSoftDeletes) {
+            $builder->where($prefix . 'deleted_at', null);
+        }
+
+        return $builder;
     }
 
     /**

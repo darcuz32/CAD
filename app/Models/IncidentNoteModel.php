@@ -18,7 +18,7 @@ class IncidentNoteModel extends Model
     protected $primaryKey     = 'id';
     protected $returnType     = 'array';
     protected $useSoftDeletes = false;
-    protected $allowedFields  = ['incident_id', 'note', 'created_by', 'created_at'];
+    protected $allowedFields  = ['dispatch_id', 'incident_id', 'note', 'created_by', 'created_at'];
     protected $useTimestamps  = false;
 
     /**

@@ -16,7 +16,7 @@ class UnitModel extends Model
     protected $table          = 'units';
     protected $primaryKey     = 'id';
     protected $returnType     = 'array';
-    protected $useSoftDeletes = false;
+    protected $useSoftDeletes = true;
     protected $allowedFields  = ['corporation_id', 'consecutive', 'code', 'name'];
     protected $useTimestamps  = true;
     protected $dateFormat     = 'datetime';
@@ -30,7 +30,7 @@ class UnitModel extends Model
      */
     public function listWithCorporation(): array
     {
-        return $this->db->table('units u')
+        return $this->db->table('units u')->where('u.deleted_at', null)
             ->select('u.id, u.code, u.name, c.code AS corporation_code, c.name AS corporation_name', false)
             ->join('corporations c', 'c.id = u.corporation_id')
             ->orderBy('c.code', 'ASC')
@@ -83,7 +83,7 @@ class UnitModel extends Model
      */
     public function forCorporation(?int $corporationId): array
     {
-        $builder = $this->db->table($this->table)->select('id, code, name')->orderBy('code', 'ASC');
+        $builder = $this->db->table($this->table)->where('deleted_at', null)->select('id, code, name')->orderBy('code', 'ASC');
 
         if ($corporationId !== null) {
             $builder->where('corporation_id', $corporationId);
@@ -99,6 +99,6 @@ class UnitModel extends Model
      */
     public function allOrdered(): array
     {
-        return $this->db->table($this->table)->select('id, corporation_id, code, name')->orderBy('code', 'ASC')->get()->getResultArray();
+        return $this->db->table($this->table)->where('deleted_at', null)->select('id, corporation_id, code, name')->orderBy('code', 'ASC')->get()->getResultArray();
     }
 }

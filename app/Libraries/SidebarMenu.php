@@ -20,23 +20,37 @@ final class SidebarMenu
      */
     public static function items(): array
     {
-        $ownService = EmergencyScope::ownServiceId();
         $items      = [];
+
+        $ownService = EmergencyScope::ownServiceId();
 
         foreach (self::definitions() as $item) {
             if (isset($item['permission']) && ! auth()->user()->can($item['permission'])) {
                 continue;
             }
 
-            if (($item['url'] ?? null) === '/' && $ownService === null) {
-                foreach (model(EmergencyServiceModel::class)->orderBy('name', 'ASC')->findAll() as $service) {
+            // Inicio se reemplaza por una entrada por servicio: el asignado al usuario, o todos si el usuario ve todo.
+            if (($item['url'] ?? null) === '/') {
+                if ($ownService !== null) {
+                    $service = model(EmergencyServiceModel::class)->find($ownService);
+
                     $items[] = [
-                        'label'      => $service['phone'] . ' · ' . $service['name'],
-                        'href'       => site_url('/') . '?service=' . $service['id'],
-                        'service_id' => (int) $service['id'],
+                        'label'      => $service !== null ? $service['phone'] . ' · ' . $service['name'] : 'Servicio',
+                        'href'       => site_url('/'),
+                        'service_id' => $ownService,
                         'permission' => 'home.view',
                         'icon'       => $item['icon'] ?? '',
                     ];
+                } elseif (auth()->user()->can('incidents.supervise') || auth()->user()->inGroup('admin')) {
+                    foreach (model(EmergencyServiceModel::class)->orderBy('name', 'ASC')->findAll() as $service) {
+                        $items[] = [
+                            'label'      => $service['phone'] . ' · ' . $service['name'],
+                            'href'       => site_url('/') . '?service=' . $service['id'],
+                            'service_id' => (int) $service['id'],
+                            'permission' => 'home.view',
+                            'icon'       => $item['icon'] ?? '',
+                        ];
+                    }
                 }
 
                 continue;
@@ -49,7 +63,7 @@ final class SidebarMenu
     }
 
     /**
-     * La barra lateral se oculta cuando Inicio es lo único a lo que el usuario puede llegar.
+     * La barra lateral se muestra siempre que el usuario tenga alguna entrada (también Inicio).
      */
     public static function showSidebar(): bool
     {
@@ -59,7 +73,7 @@ final class SidebarMenu
             return false;
         }
 
-        return ! (count($items) === 1 && ($items[0]['url'] ?? null) === '/');
+        return true;
     }
 
     /**
@@ -158,6 +172,16 @@ final class SidebarMenu
                     self::catalog('zc-codes', 'ZC'),
                     self::catalog('cancel-reasons', 'Motivos de cancelación'),
                     self::catalog('close-reasons', 'Motivos de cierre'),
+                ],
+            ],
+            [
+                'label'      => 'Catálogos de vehículos',
+                'permission' => $catalogPermission,
+                'icon'       => $catalogIcon,
+                'children'   => [
+                    self::catalog('vehicle-plate-states', 'Estados que emiten la placa'),
+                    self::catalog('vehicle-types', 'Tipos de vehículo'),
+                    self::catalog('vehicle-brands', 'Marcas de vehículo'),
                 ],
             ],
             [

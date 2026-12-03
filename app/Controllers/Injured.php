@@ -82,6 +82,60 @@ class Injured extends BaseController
         }, $rows));
     }
 
+    /**
+     * Valores de un herido para editarlo (GET incidentes/(id)/<sección>/(registro)).
+     */
+    public function show(string $id, int $recordId): ResponseInterface
+    {
+        $ref = IncidentRef::parse($id);
+        $this->findIncident($ref['base']);
+
+        $row    = service('incidentService')->visibleRecord(\App\Models\InjuredModel::class, $recordId, $ref['base'], $ref['dispatch']);
+        $values = array_intersect_key($row, array_flip(self::FIELDS));
+
+            $values['transfer_started_at'] = $row['transfer_started_at'] !== null ? region_datetime((string) $row['transfer_started_at'], 'Y-m-d\TH:i') : '';
+            $values['hospital_arrival_at'] = $row['hospital_arrival_at'] !== null ? region_datetime((string) $row['hospital_arrival_at'], 'Y-m-d\TH:i') : '';
+
+        return $this->response->setJSON($values);
+    }
+
+    /**
+     * Cambia un herido (POST incidentes/(id)/<sección>/(registro)/editar).
+     */
+    public function update(string $id, int $recordId): ResponseInterface
+    {
+        $ref = IncidentRef::parse($id);
+        $this->findIncident($ref['base']);
+
+        try {
+            service('incidentService')->updateInjured($recordId, $ref['base'], array_combine(self::FIELDS, array_map(
+                fn (string $name): string => (string) $this->request->getPost($name),
+                self::FIELDS,
+            )), (int) auth()->id(), $ref['dispatch']);
+        } catch (InvalidArgumentException | RuntimeException $e) {
+            return $this->json(['ok' => false, 'error' => $e->getMessage()], 422);
+        }
+
+        return $this->json(['ok' => true, 'count' => $this->count($ref['base'], $ref['dispatch'])]);
+    }
+
+    /**
+     * Elimina un herido (POST incidentes/(id)/<sección>/(registro)/eliminar).
+     */
+    public function delete(string $id, int $recordId): ResponseInterface
+    {
+        $ref = IncidentRef::parse($id);
+        $this->findIncident($ref['base']);
+
+        try {
+            service('incidentService')->deleteInjured($recordId, $ref['base'], (int) auth()->id(), $ref['dispatch']);
+        } catch (InvalidArgumentException | RuntimeException $e) {
+            return $this->json(['ok' => false, 'error' => $e->getMessage()], 422);
+        }
+
+        return $this->json(['ok' => true, 'count' => $this->count($ref['base'], $ref['dispatch'])]);
+    }
+
     private function count(int $id, ?int $dispatch = null): int
     {
         return model(\App\Models\InjuredModel::class)->countVisible($id, $dispatch);

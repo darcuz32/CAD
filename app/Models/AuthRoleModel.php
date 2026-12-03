@@ -17,7 +17,7 @@ class AuthRoleModel extends Model
     protected $table          = 'auth_roles';
     protected $primaryKey     = 'id';
     protected $returnType     = 'array';
-    protected $useSoftDeletes = false;
+    protected $useSoftDeletes = true;
     protected $allowedFields  = [];
     protected $useTimestamps  = false;
 
@@ -29,6 +29,7 @@ class AuthRoleModel extends Model
     public function allOrdered(): array
     {
         return $this->db->table($this->table)
+            ->where('deleted_at', null)
             ->orderBy('is_system', 'DESC')
             ->orderBy('name', 'ASC')
             ->get()->getResultArray();
@@ -41,7 +42,7 @@ class AuthRoleModel extends Model
      */
     public function names(): array
     {
-        return array_column($this->db->table($this->table)->select('name')->get()->getResultArray(), 'name');
+        return array_column($this->db->table($this->table)->where('deleted_at', null)->select('name')->get()->getResultArray(), 'name');
     }
 
     public function nameExists(string $name): bool
@@ -69,6 +70,6 @@ class AuthRoleModel extends Model
 
     public function deleteRole(int $id): void
     {
-        $this->db->table($this->table)->where('id', $id)->delete();
+        $this->db->table($this->table)->where('id', $id)->update(['deleted_at' => date('Y-m-d H:i:s')]);
     }
 }

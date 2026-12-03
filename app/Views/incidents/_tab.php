@@ -40,34 +40,80 @@ $format    = static fn (int $s): string => sprintf('%02d:%02d:%02d', intdiv($s, 
         <div class="text-secondary small">Hora de recepción</div>
         <div class="fw-bold"><?= esc($receptionTime) ?></div>
     </div>
+    <?php if ($pendingSince !== null) : ?>
     <div class="col">
-        <div class="text-secondary small">Usuario</div>
-        <div class="fw-bold"><?= (int) $incident['created_by'] ?></div>
+        <div class="text-secondary small">En pendiente</div>
+        <div class="fw-bold js-timer" data-started="<?= (int) $pendingSince ?>" data-server-now="<?= time() ?>"><?= $format(max(0, time() - (int) $pendingSince)) ?></div>
+    </div>
+    <?php endif ?>
+    <div class="col">
+        <div class="text-secondary small">Captura</div>
+        <div class="fw-bold"><?= esc($creatorName !== '' ? $creatorName : '—') ?></div>
+        <?php if ($capturing) : ?>
+            <div class="small text-secondary js-timer" data-started="<?= $createdAt ?>" data-server-now="<?= time() ?>"><?= $format($elapsed) ?></div>
+        <?php else : ?>
+            <div class="small text-secondary js-timer-final"><?= $format($stored) ?></div>
+        <?php endif ?>
     </div>
     <div class="col">
-        <div class="text-secondary small">Tiempo de captura</div>
-        <?php if ($capturing) : ?>
-            <div class="fw-bold js-timer" data-started="<?= $createdAt ?>" data-server-now="<?= time() ?>"><?= $format($elapsed) ?></div>
-        <?php else : ?>
-            <div class="fw-bold js-timer-final"><?= $format($stored) ?></div>
+        <div class="text-secondary small">Despacho</div>
+        <div class="fw-bold"><?= esc($assignedName !== '' ? $assignedName : '—') ?></div>
+        <?php if ($assignedAt !== '') : ?>
+            <div class="small text-secondary"><?= esc($assignedAt) ?></div>
         <?php endif ?>
     </div>
     <div class="col-auto">
-        <span class="badge bg-yellow-lt js-status"><?= esc($statuses[$incident['status']] ?? $incident['status']) ?></span>
+        <span class="badge bg-yellow-lt js-status"><?= esc($statuses[$headerStatus] ?? $headerStatus) ?></span>
     </div>
 </div>
 
 <div class="js-alert">
-<?php if (! $editable) : ?>
-    <div class="alert alert-info" role="alert">Consulta de solo lectura.</div>
-<?php endif ?>
 </div>
 
+<template class="js-dispatch-actions">
+<?php if ($isDispatchChild && ($dispatchCancelable || $dispatchClosable)) : ?>
+    <div class="card mt-3 border-danger">
+        <div class="card-body">
+            <div class="row g-2 align-items-end">
+                <?php if ($dispatchCancelable) : ?>
+                    <div class="col-12 col-md-6">
+                        <label class="form-label" for="dispatch-cancel-<?= $id ?>">Motivo de cancelación</label>
+                        <select class="form-select js-dispatch-cancel-reason" id="dispatch-cancel-<?= $id ?>">
+                            <option value="">Elige un motivo…</option>
+                            <?php foreach ($cancelReasons as $reason) : ?>
+                                <option value="<?= (int) $reason['id'] ?>"><?= esc($reason['name']) ?></option>
+                            <?php endforeach ?>
+                        </select>
+                    </div>
+                    <div class="col-12 col-md-6 text-end">
+                        <button type="button" class="btn btn-danger js-dispatch-cancel">Cancelar incidente</button>
+                    </div>
+                <?php endif ?>
+                <?php if ($dispatchClosable) : ?>
+                    <div class="col-12 col-md-6">
+                        <label class="form-label" for="dispatch-close-<?= $id ?>">Motivo de cierre</label>
+                        <select class="form-select js-dispatch-close-reason" id="dispatch-close-<?= $id ?>">
+                            <option value="">Elige un motivo…</option>
+                            <?php foreach ($closeReasons as $reason) : ?>
+                                <option value="<?= (int) $reason['id'] ?>"><?= esc($reason['name']) ?></option>
+                            <?php endforeach ?>
+                        </select>
+                    </div>
+                    <div class="col-12 col-md-6 text-end">
+                        <button type="button" class="btn btn-danger js-dispatch-close">Cerrar incidente</button>
+                    </div>
+                <?php endif ?>
+            </div>
+        </div>
+    </div>
+<?php endif ?>
+</template>
+
 <form id="incident-form-<?= $id ?>" action="<?= $isDispatch ? url_to('incidents.dispatch.save', $id) : url_to('incidents.update', $id) ?>" method="post" autocomplete="off"
-      data-incident-form data-readonly="<?= $editable ? '0' : '1' ?>" data-assigned="<?= $dispatchEditable ? '1' : '0' ?>" data-supervise="<?= $supervisorEdit ? '1' : '0' ?>" class="d-flex flex-column">
+      data-incident-form data-readonly="<?= ($editable || $activeEditable) ? '0' : '1' ?>" data-autosave="<?= ($activeEditable || $dispatchEditable) ? '1' : '0' ?>" data-assigned="<?= $dispatchEditable ? '1' : '0' ?>" data-formats="<?= $canFormats ? '1' : '0' ?>" data-supervise="<?= $supervisorEdit ? '1' : '0' ?>" class="d-flex flex-column">
     <?= csrf_field() ?>
 
-    <fieldset <?= $editable ? '' : 'disabled' ?> class="m-0 p-0 border-0">
+    <fieldset <?= ($editable || $activeEditable) ? '' : 'disabled' ?> class="m-0 p-0 border-0">
     <div class="card">
         <div class="card-header">
             <h3 class="card-title">Incidente</h3>
@@ -211,22 +257,13 @@ $format    = static fn (int $s): string => sprintf('%02d:%02d:%02d', intdiv($s, 
             <input type="text" class="form-control" id="dispatch-corp-<?= $id ?>" value="<?= esc((string) $dispatchCorporationName) ?>" disabled>
 
             <div class="row g-2 mt-1">
-                <?php
-                $corpSelects = ['service_id' => 'Servicio', 'zone_id' => 'Zona', 'subzone_id' => 'Subzona', 'zc_id' => 'ZC'];
-                foreach ($corpSelects as $field => $label) :
-                ?>
+                <?php foreach ($corpCatalog as $field => $item) : ?>
                     <div class="col-12 col-md-6">
-                        <label class="form-label" for="<?= $field ?>-<?= $id ?>"><?= esc($label) ?></label>
-                        <select id="<?= $field ?>-<?= $id ?>" name="<?= $field ?>">
-                            <option value="">—</option>
-                            <?php foreach ($corpLists[$field] as $option) : ?>
-                                <option value="<?= (int) $option['id'] ?>" <?= (int) ($incident[$field] ?? 0) === (int) $option['id'] ? 'selected' : '' ?>>
-                                    <?= esc($option['name']) ?>
-                                </option>
-                            <?php endforeach ?>
-                        </select>
+                        <label class="form-label" for="<?= $field ?>-<?= $id ?>"><?= esc($item['label']) ?></label>
+                        <input type="text" class="form-control" id="<?= $field ?>-<?= $id ?>" value="<?= esc($item['name'] !== '' ? $item['name'] : '—') ?>" readonly>
                     </div>
                 <?php endforeach ?>
+
                 <div class="col-6 col-md-3">
                     <label class="form-check mt-4">
                         <input class="form-check-input" type="checkbox" name="patrol_flag" value="1" <?= $incident['patrol_flag'] ? 'checked' : '' ?>>
@@ -290,11 +327,13 @@ $format    = static fn (int $s): string => sprintf('%02d:%02d:%02d', intdiv($s, 
             <?php endif ?>
         </div>
     </div>
+    </fieldset>
     <div class="card mt-3">
         <div class="card-header">
             <h3 class="card-title">Avisos</h3>
         </div>
         <div class="card-body">
+    <fieldset <?= $canMissing ? '' : 'disabled' ?> class="m-0 p-0 border-0">
             <div class="d-flex flex-wrap gap-4 mb-3">
                 <label class="form-check mb-0">
                     <input class="form-check-input" type="checkbox" name="notice_flag" value="1" <?= $incident['notice_flag'] ? 'checked' : '' ?>>
@@ -308,97 +347,127 @@ $format    = static fn (int $s): string => sprintf('%02d:%02d:%02d', intdiv($s, 
                     <input class="form-check-input" type="checkbox" name="cameras_flag" value="1" <?= $incident['cameras_flag'] ? 'checked' : '' ?>>
                     <span class="form-check-label">Cámaras</span>
                 </label>
+                <label class="form-check mb-0">
+                    <input class="form-check-input" type="checkbox" name="pel_flag" value="1" <?= $incident['pel_flag'] ? 'checked' : '' ?>>
+                    <span class="form-check-label">Pel</span>
+                </label>
+                <label class="form-check mb-0">
+                    <input class="form-check-input" type="checkbox" name="avper_flag" value="1" <?= $incident['avper_flag'] ? 'checked' : '' ?>>
+                    <span class="form-check-label">AvPer</span>
+                </label>
+                <label class="form-check mb-0">
+                    <input class="form-check-input" type="checkbox" name="avtel_flag" value="1" <?= $incident['avtel_flag'] ? 'checked' : '' ?>>
+                    <span class="form-check-label">AvTel</span>
+                </label>
             </div>
+    </fieldset>
             <div class="row g-2">
                 <div class="col-12 col-md-6 col-xl-4">
                     <div class="input-group">
-                        <input type="text" inputmode="numeric" class="form-control text-center js-missing-count" id="missing-persons-<?= $id ?>"
-                               readonly aria-label="Número de desaparecidos" value="<?= (int) $missingCount ?>">
-                        <button type="button" class="btn btn-primary js-missing-add" aria-label="Agregar desaparecido"
-                                data-bs-toggle="modal" data-bs-target="#missing-form-modal" <?= $canMissing ? '' : 'disabled' ?>>+</button>
-                        <button type="button" class="btn btn-primary js-missing-list"
-                                data-bs-toggle="modal" data-bs-target="#missing-list-modal">Desaparecidos</button>
+                        <button type="button" class="btn btn-primary js-missing-add" aria-label="Agregar"
+                                data-bs-toggle="modal" data-bs-target="#missing-form-modal" <?= $canMissing ? '' : 'disabled' ?>>Agregar</button>
+                        <button type="button" class="btn btn-primary flex-fill js-missing-list" data-can="<?= $canMissing ? '1' : '0' ?>" <?= $canViewLists ? '' : 'disabled' ?>
+                            data-bs-toggle="modal" data-bs-target="#missing-list-modal">
+                        Desaparecidos <span class="badge bg-white text-primary ms-1 js-missing-count"><?= (int) $missingCount ?></span>
+                        </button>
                     </div>
                 </div>
                 <div class="col-12 col-md-6 col-xl-4">
                     <div class="input-group">
-                        <input type="text" inputmode="numeric" class="form-control text-center js-attach-count" id="attachments-<?= $id ?>"
-                               readonly aria-label="Número de adjuntos" value="<?= (int) $attachmentCount ?>">
-                        <button type="button" class="btn btn-primary js-attach-add" aria-label="Agregar adjunto"
-                                data-bs-toggle="modal" data-bs-target="#attachment-form-modal" <?= $canAttach ? '' : 'disabled' ?>>+</button>
-                        <button type="button" class="btn btn-primary js-attach-list"
-                                data-bs-toggle="modal" data-bs-target="#attachment-list-modal">Adjuntos</button>
+                        <button type="button" class="btn btn-primary js-aggressor-add" aria-label="Agregar"
+                                data-bs-toggle="modal" data-bs-target="#aggressor-form-modal" <?= $canAggressor ? '' : 'disabled' ?>>Agregar</button>
+                        <button type="button" class="btn btn-primary flex-fill js-aggressor-list" data-can="<?= $canAggressor ? '1' : '0' ?>" <?= $canViewLists ? '' : 'disabled' ?>
+                            data-bs-toggle="modal" data-bs-target="#aggressor-list-modal">
+                        Agresor <span class="badge bg-white text-primary ms-1 js-aggressor-count"><?= (int) $aggressorCount ?></span>
+                        </button>
                     </div>
                 </div>
                 <div class="col-12 col-md-6 col-xl-4">
                     <div class="input-group">
-                        <input type="text" inputmode="numeric" class="form-control text-center js-extortion-count" id="extortions-<?= $id ?>"
-                               readonly aria-label="Número de extorsiones" value="<?= (int) $extortionCount ?>">
-                        <button type="button" class="btn btn-primary js-extortion-add" aria-label="Agregar extorsión"
-                                data-bs-toggle="modal" data-bs-target="#extortion-form-modal" <?= $canExtortion ? '' : 'disabled' ?>>+</button>
-                        <button type="button" class="btn btn-primary js-extortion-list"
-                                data-bs-toggle="modal" data-bs-target="#extortion-list-modal">Extorsiones</button>
+                        <button type="button" class="btn btn-primary js-attach-add" aria-label="Agregar"
+                                data-bs-toggle="modal" data-bs-target="#attachment-form-modal" <?= $canAttach ? '' : 'disabled' ?>>Agregar</button>
+                        <button type="button" class="btn btn-primary flex-fill js-attach-list" data-can="<?= $canAttach ? '1' : '0' ?>" <?= $canViewLists ? '' : 'disabled' ?>
+                            data-bs-toggle="modal" data-bs-target="#attachment-list-modal">
+                        Adjuntos <span class="badge bg-white text-primary ms-1 js-attach-count"><?= (int) $attachmentCount ?></span>
+                        </button>
                     </div>
                 </div>
                 <div class="col-12 col-md-6 col-xl-4">
                     <div class="input-group">
-                        <input type="text" inputmode="numeric" class="form-control text-center js-linked-count" id="linked-<?= $id ?>"
-                               readonly aria-label="Número de incidentes ligados" value="<?= (int) $linkedCount ?>">
-                        <button type="button" class="btn btn-primary js-linked-list"
-                                data-bs-toggle="modal" data-bs-target="#linked-list-modal">Ligados</button>
+                        <button type="button" class="btn btn-primary js-extortion-add" aria-label="Agregar"
+                                data-bs-toggle="modal" data-bs-target="#extortion-form-modal" <?= $canExtortion ? '' : 'disabled' ?>>Agregar</button>
+                        <button type="button" class="btn btn-primary flex-fill js-extortion-list" data-can="<?= $canExtortion ? '1' : '0' ?>" <?= $canViewLists ? '' : 'disabled' ?>
+                            data-bs-toggle="modal" data-bs-target="#extortion-list-modal">
+                        Extorsiones <span class="badge bg-white text-primary ms-1 js-extortion-count"><?= (int) $extortionCount ?></span>
+                        </button>
                     </div>
                 </div>
                 <div class="col-12 col-md-6 col-xl-4">
                     <div class="input-group">
-                        <input type="text" inputmode="numeric" class="form-control text-center js-divided-count" id="divided-<?= $id ?>"
-                               readonly aria-label="Número de divididos" value="<?= (int) $dividedCount ?>">
-                        <button type="button" class="btn btn-primary js-divided-list"
-                                data-bs-toggle="modal" data-bs-target="#divided-list-modal">Divididos</button>
+                        <button type="button" class="btn btn-primary js-injured-add" aria-label="Agregar"
+                                data-bs-toggle="modal" data-bs-target="#injured-form-modal" <?= $canInjured ? '' : 'disabled' ?>>Agregar</button>
+                        <button type="button" class="btn btn-primary flex-fill js-injured-list" data-can="<?= $canInjured ? '1' : '0' ?>" <?= $canViewLists ? '' : 'disabled' ?>
+                            data-bs-toggle="modal" data-bs-target="#injured-list-modal">
+                        Heridos <span class="badge bg-white text-primary ms-1 js-injured-count"><?= (int) $injuredCount ?></span>
+                        </button>
+                    </div>
+                </div>
+                <div class="col-12 col-md-6 col-xl-4">
+                    <button type="button" class="btn btn-secondary w-100" disabled>
+                        Fallecidos <span class="badge bg-white text-secondary ms-1 js-deceased-count"><?= (int) $deceasedCount ?></span>
+                    </button>
+                </div>
+                <div class="col-12 col-md-6 col-xl-4">
+                    <div class="input-group">
+                        <button type="button" class="btn btn-primary js-detained-add" aria-label="Agregar"
+                                data-bs-toggle="modal" data-bs-target="#detained-form-modal" <?= $canDetained ? '' : 'disabled' ?>>Agregar</button>
+                        <button type="button" class="btn btn-primary flex-fill js-detained-list" data-can="<?= $canDetained ? '1' : '0' ?>" <?= $canViewLists ? '' : 'disabled' ?>
+                            data-bs-toggle="modal" data-bs-target="#detained-list-modal">
+                        Detenidos <span class="badge bg-white text-primary ms-1 js-detained-count"><?= (int) $detainedCount ?></span>
+                        </button>
                     </div>
                 </div>
                 <div class="col-12 col-md-6 col-xl-4">
                     <div class="input-group">
-                        <input type="text" inputmode="numeric" class="form-control text-center js-injured-count" id="injured-<?= $id ?>"
-                               readonly aria-label="Número de heridos" value="<?= (int) $injuredCount ?>">
-                        <button type="button" class="btn btn-primary js-injured-add" aria-label="Agregar herido"
-                                data-bs-toggle="modal" data-bs-target="#injured-form-modal" <?= $canInjured ? '' : 'disabled' ?>>+</button>
-                        <button type="button" class="btn btn-primary js-injured-list"
-                                data-bs-toggle="modal" data-bs-target="#injured-list-modal">Heridos</button>
+                        <button type="button" class="btn btn-primary js-vehicle-add" aria-label="Agregar"
+                                data-bs-toggle="modal" data-bs-target="#vehicle-form-modal" <?= $canVehicle ? '' : 'disabled' ?>>Agregar</button>
+                        <button type="button" class="btn btn-primary flex-fill js-vehicle-list" data-can="<?= $canVehicle ? '1' : '0' ?>" <?= $canViewLists ? '' : 'disabled' ?>
+                            data-bs-toggle="modal" data-bs-target="#vehicle-list-modal">
+                        Vehículos <span class="badge bg-white text-primary ms-1 js-vehicle-count"><?= (int) $vehicleCount ?></span>
+                        </button>
                     </div>
                 </div>
                 <div class="col-12 col-md-6 col-xl-4">
                     <div class="input-group">
-                        <input type="text" inputmode="numeric" class="form-control text-center js-deceased-count" id="deceased-<?= $id ?>"
-                               readonly aria-label="Número de fallecidos" value="<?= (int) $deceasedCount ?>">
-                        <span class="input-group-text">Fallecidos</span>
-                    </div>
-                </div>
-                <div class="col-12 col-md-6 col-xl-4">
-                    <div class="input-group">
-                        <input type="text" inputmode="numeric" class="form-control text-center js-detained-count" id="detained-<?= $id ?>"
-                               readonly aria-label="Número de detenidos" value="<?= (int) $detainedCount ?>">
-                        <button type="button" class="btn btn-primary js-detained-add" aria-label="Agregar detenido"
-                                data-bs-toggle="modal" data-bs-target="#detained-form-modal" <?= $canDetained ? '' : 'disabled' ?>>+</button>
-                        <button type="button" class="btn btn-primary js-detained-list"
-                                data-bs-toggle="modal" data-bs-target="#detained-list-modal">Detenidos</button>
-                    </div>
-                </div>
-                <div class="col-12 col-md-6 col-xl-4">
-                    <div class="input-group">
-                        <input type="text" inputmode="numeric" class="form-control text-center js-vehicle-count" id="vehicles-<?= $id ?>"
-                               readonly aria-label="Número de vehículos" value="<?= (int) $vehicleCount ?>">
-                        <button type="button" class="btn btn-primary js-vehicle-add" aria-label="Agregar vehículo"
-                                data-bs-toggle="modal" data-bs-target="#vehicle-form-modal" <?= $canVehicle ? '' : 'disabled' ?>>+</button>
-                        <button type="button" class="btn btn-primary js-vehicle-list"
-                                data-bs-toggle="modal" data-bs-target="#vehicle-list-modal">Vehículos</button>
+                        <button type="button" class="btn btn-primary js-stolen-add" aria-label="Agregar"
+                                data-bs-toggle="modal" data-bs-target="#stolen-form-modal" <?= $canStolen ? '' : 'disabled' ?>>Agregar</button>
+                        <button type="button" class="btn btn-primary flex-fill js-stolen-list" data-can="<?= $canStolen ? '1' : '0' ?>" <?= $canViewLists ? '' : 'disabled' ?>
+                            data-bs-toggle="modal" data-bs-target="#stolen-list-modal">
+                        Vehículos robados <span class="badge bg-white text-primary ms-1 js-stolen-count"><?= (int) $stolenCount ?></span>
+                        </button>
                     </div>
                 </div>
             </div>
+            <div class="row g-2 mt-2">
+                <div class="col-12 col-md-6 col-xl-4">
+                    <button type="button" class="btn btn-primary w-100 js-linked-list"
+                            data-bs-toggle="modal" data-bs-target="#linked-list-modal">
+                        Ligados <span class="badge bg-white text-primary ms-1 js-linked-count"><?= (int) $linkedCount ?></span>
+                    </button>
+                </div>
+                <?php if (! $isDispatch) : ?>
+                <div class="col-12 col-md-6 col-xl-4">
+                    <button type="button" class="btn btn-primary w-100 js-divided-list"
+                            data-bs-toggle="modal" data-bs-target="#divided-list-modal">
+                        Divididos <span class="badge bg-white text-primary ms-1 js-divided-count"><?= (int) $dividedCount ?></span>
+                    </button>
+                </div>
+                <?php endif ?>
+            </div>
         </div>
     </div>
-    </fieldset>
 
-    <fieldset <?= $editable ? '' : 'disabled' ?> class="m-0 p-0 border-0">
+    <fieldset <?= ($editable || $activeEditable) ? '' : 'disabled' ?> class="m-0 p-0 border-0">
     <div class="card mt-3">
         <div class="card-header">
             <h3 class="card-title">Persona reportante</h3>
@@ -457,11 +526,9 @@ $format    = static fn (int $s): string => sprintf('%02d:%02d:%02d', intdiv($s, 
             <span></span>
         <?php endif ?>
         <?php if ($creatorEditable) : ?>
-            <button type="submit" class="btn btn-primary">Terminar captura</button>
+            <button type="submit" class="btn btn-primary d-none js-capture-submit">Terminar captura</button>
         <?php elseif ($supervisorEdit) : ?>
             <button type="submit" class="btn btn-primary">Guardar cambios</button>
-        <?php elseif ($dispatchEditable) : ?>
-            <button type="submit" class="btn btn-primary">Guardar despacho</button>
         <?php endif ?>
     </div>
 </form>
@@ -476,7 +543,7 @@ $format    = static fn (int $s): string => sprintf('%02d:%02d:%02d', intdiv($s, 
             <form class="js-dispatch-unit-form mb-3" action="<?= url_to('incidents.units.assign', $id) ?>" method="post" autocomplete="off">
                 <?= csrf_field() ?>
                 <div class="row g-2 align-items-end">
-                    <div class="col-12 col-md-4">
+                    <div class="col-12 col-md-9">
                         <label class="form-label" for="unit-select-<?= $id ?>">Unidad</label>
                         <select class="js-unit-select" id="unit-select-<?= $id ?>" name="unit_id" required>
                             <option value="">Elige una unidad…</option>
@@ -485,19 +552,11 @@ $format    = static fn (int $s): string => sprintf('%02d:%02d:%02d', intdiv($s, 
                             <?php endforeach ?>
                         </select>
                     </div>
-                    <div class="col-6 col-md-3">
-                        <label class="form-label" for="unit-start-<?= $id ?>">Inicio</label>
-                        <input type="datetime-local" class="form-control" id="unit-start-<?= $id ?>" name="starts_at" value="<?= esc($defaultStart) ?>" required>
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <label class="form-label" for="unit-end-<?= $id ?>">Fin (opcional)</label>
-                        <input type="datetime-local" class="form-control" id="unit-end-<?= $id ?>" name="ends_at">
-                    </div>
-                    <div class="col-12 col-md-2">
+                    <div class="col-12 col-md-3">
                         <button type="submit" class="btn btn-primary w-100">Asignar</button>
                     </div>
                 </div>
-                <div class="form-hint">Sin fin, la unidad queda ocupada hasta que la liberes.</div>
+                <div class="form-hint">La asignación inicia al momento de asignar la unidad y termina al marcarla como terminada.</div>
             </form>
         <?php endif ?>
 
@@ -511,11 +570,16 @@ $format    = static fn (int $s): string => sprintf('%02d:%02d:%02d', intdiv($s, 
                     <div>
                         <strong><?= esc($assignment['unit']) ?></strong>
                         <div class="small text-secondary">
-                            Inicio <?= esc($assignment['start']) ?> · Fin <?= $assignment['end'] !== null ? esc($assignment['end']) : 'sin definir' ?>
+                            Asignada <?= esc($assignment['assigned']) ?><?= $assignment['arrived'] !== null ? ' · Llegó ' . esc($assignment['arrived']) : '' ?><?= $assignment['finished'] !== null ? ' · Terminada ' . esc($assignment['finished']) : '' ?>
                         </div>
                     </div>
                     <div class="d-flex align-items-center gap-2">
-                        <span class="badge <?= $assignment['released'] ? 'bg-secondary-lt' : 'bg-green-lt' ?>"><?= $assignment['released'] ? 'Liberada' : 'Asignada' ?></span>
+                        <span class="badge <?= ['asignada' => 'bg-blue-lt', 'llegada' => 'bg-warning-lt'][$assignment['statusKey']] ?? 'bg-secondary-lt' ?>"><?= esc($assignment['status']) ?></span>
+                        <?php if ($assignment['since'] !== null) : ?>
+                            <span class="small fw-bold js-status-since" data-since="<?= (int) $assignment['since'] ?>">—</span>
+                        <?php elseif ($assignment['duration'] !== null) : ?>
+                            <span class="small fw-bold">Tiempo total <?= esc($assignment['duration']) ?></span>
+                        <?php endif ?>
                         <?php if ($canAssignUnits && ! $assignment['released']) : ?>
                             <form class="js-dispatch-unit-form" action="<?= url_to('incidents.units.release', $id, $assignment['id']) ?>" method="post">
                                 <?= csrf_field() ?>
@@ -537,8 +601,8 @@ $format    = static fn (int $s): string => sprintf('%02d:%02d:%02d', intdiv($s, 
                     <form class="js-dispatch-unit-form mt-2" action="<?= url_to('incidents.units.note', $id, $assignment['id']) ?>" method="post">
                         <?= csrf_field() ?>
                         <div class="input-group">
-                            <input type="text" class="form-control" name="note" maxlength="2000" placeholder="Agregar una nota a esta asignación…" required>
-                            <button type="submit" class="btn btn-primary">Agregar nota</button>
+                            <input type="text" class="form-control" name="note" maxlength="2000" value="<?= esc($assignment['note']) ?>" placeholder="Nota de esta asignación…" required>
+                            <button type="submit" class="btn btn-primary"><?= $assignment['note'] !== '' ? 'Guardar nota' : 'Agregar nota' ?></button>
                         </div>
                     </form>
                 <?php endif ?>
@@ -548,47 +612,12 @@ $format    = static fn (int $s): string => sprintf('%02d:%02d:%02d', intdiv($s, 
 </div>
 <?php endif ?>
 
-<?php if ($isDispatchChild && ($dispatchCancelable || $dispatchClosable)) : ?>
-    <div class="card mt-3 border-danger">
-        <div class="card-body">
-            <p class="text-secondary small mb-3">Estas acciones solo afectan a este despacho de corporación.</p>
-            <div class="row g-2 align-items-end">
-                <?php if ($dispatchCancelable) : ?>
-                    <div class="col-12 col-md-6">
-                        <label class="form-label" for="dispatch-cancel-<?= $id ?>">Motivo de cancelación</label>
-                        <select class="form-select js-dispatch-cancel-reason" id="dispatch-cancel-<?= $id ?>">
-                            <option value="">Elige un motivo…</option>
-                            <?php foreach ($cancelReasons as $reason) : ?>
-                                <option value="<?= (int) $reason['id'] ?>"><?= esc($reason['name']) ?></option>
-                            <?php endforeach ?>
-                        </select>
-                    </div>
-                    <div class="col-12 col-md-6 text-end">
-                        <button type="button" class="btn btn-danger js-dispatch-cancel">Cancelar despacho</button>
-                    </div>
-                <?php endif ?>
-                <?php if ($dispatchClosable) : ?>
-                    <div class="col-12 col-md-6">
-                        <label class="form-label" for="dispatch-close-<?= $id ?>">Motivo de cierre</label>
-                        <select class="form-select js-dispatch-close-reason" id="dispatch-close-<?= $id ?>">
-                            <option value="">Elige un motivo…</option>
-                            <?php foreach ($closeReasons as $reason) : ?>
-                                <option value="<?= (int) $reason['id'] ?>"><?= esc($reason['name']) ?></option>
-                            <?php endforeach ?>
-                        </select>
-                    </div>
-                    <div class="col-12 col-md-6 text-end">
-                        <button type="button" class="btn btn-danger js-dispatch-close">Cerrar despacho</button>
-                    </div>
-                <?php endif ?>
-            </div>
-        </div>
-    </div>
-<?php endif ?>
-
 <div class="card mt-3">
-    <div class="card-header">
+    <div class="card-header d-flex justify-content-between align-items-center">
         <h3 class="card-title">Notas</h3>
+        <?php if ($canAudit) : ?>
+            <button type="button" class="btn btn-sm btn-primary js-audit-open" data-url="<?= url_to('incidents.audit', $id) ?>">Auditoría</button>
+        <?php endif ?>
     </div>
     <div class="card-body">
         <div class="table-responsive mb-3">
@@ -617,15 +646,32 @@ $format    = static fn (int $s): string => sprintf('%02d:%02d:%02d', intdiv($s, 
             </table>
         </div>
 
-        <?php if ($canNote) : ?>
             <form class="js-note-form" action="<?= url_to('incidents.notes', $id) ?>" method="post" autocomplete="off">
                 <?= csrf_field() ?>
                 <label class="form-label" for="note-<?= $id ?>">Nueva nota</label>
-                <textarea class="form-control" id="note-<?= $id ?>" name="note" rows="2" maxlength="2000" required></textarea>
+                <textarea class="form-control" id="note-<?= $id ?>" name="note" rows="2" maxlength="2000" <?= $canNote ? 'required' : 'disabled' ?>></textarea>
                 <div class="text-end mt-2">
-                    <button type="submit" class="btn btn-primary">Agregar nota</button>
+                    <button type="submit" class="btn btn-primary" <?= $canNote ? '' : 'disabled' ?>>Agregar nota</button>
                 </div>
             </form>
+    </div>
+</div>
+
+<div class="card mt-3">
+    <div class="card-header">
+        <h3 class="card-title">Apoyo Psicológico</h3>
+    </div>
+    <div class="card-body">
+        <?php if ($canEditSupport) : ?>
+            <form class="js-support-form" action="<?= url_to('incidents.support', $id) ?>" method="post" autocomplete="off">
+                <?= csrf_field() ?>
+                <textarea class="form-control" name="support" rows="4" maxlength="5000" aria-label="Apoyo Psicológico"><?= esc($supportText) ?></textarea>
+                <div class="text-end mt-2">
+                    <button type="submit" class="btn btn-primary">Guardar apoyo</button>
+                </div>
+            </form>
+        <?php else : ?>
+            <textarea class="form-control" rows="4" disabled aria-label="Apoyo Psicológico"><?= esc($supportText) ?></textarea>
         <?php endif ?>
     </div>
 </div>
@@ -634,7 +680,12 @@ $format    = static fn (int $s): string => sprintf('%02d:%02d:%02d', intdiv($s, 
     <div class="card mt-3 border-danger js-cancel-box" hidden>
         <div class="card-body">
             <label class="form-label" for="cancel-reason-<?= $id ?>">Motivo de la cancelación</label>
-            <textarea class="form-control js-cancel-reason" id="cancel-reason-<?= $id ?>" rows="2" maxlength="255"></textarea>
+            <select class="form-select js-cancel-reason" id="cancel-reason-<?= $id ?>">
+                <option value="">Elige un motivo…</option>
+                <?php foreach ($cancelReasons as $reason) : ?>
+                    <option value="<?= (int) $reason['id'] ?>"><?= esc($reason['name']) ?></option>
+                <?php endforeach ?>
+            </select>
             <div class="d-flex justify-content-end gap-2 mt-2">
                 <button type="button" class="btn btn-link js-cancel-close">Volver</button>
                 <button type="button" class="btn btn-danger js-cancel-confirm">Confirmar cancelación</button>

@@ -17,9 +17,10 @@ class VehicleModel extends Model
     protected $table          = 'vehicles';
     protected $primaryKey     = 'id';
     protected $returnType     = 'array';
-    protected $useSoftDeletes = false;
+    protected $useSoftDeletes = true;
     protected $allowedFields  = [
-        'incident_id', 'plate', 'plate_state', 'vehicle_type', 'brand', 'model', 'year', 'color',
+        'dispatch_id',
+        'incident_id', 'plate', 'plate_state_id', 'vehicle_type_id', 'brand_id', 'plate_state', 'vehicle_type', 'brand', 'model', 'year', 'color',
         'serial_number', 'physical_description', 'created_by', 'created_at',
     ];
     protected $useTimestamps  = false;

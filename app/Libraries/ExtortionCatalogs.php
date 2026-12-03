@@ -37,6 +37,10 @@ final class ExtortionCatalogs
         'zc-codes'          => ['table' => 'zc_codes', 'title' => 'ZC', 'column' => 'zc_id'],
         'cancel-reasons'    => ['table' => 'cancel_reasons', 'title' => 'Motivos de cancelación', 'column' => 'cancel_reason_id'],
         'close-reasons'     => ['table' => 'close_reasons', 'title' => 'Motivos de cierre', 'column' => 'close_reason_id'],
+        // Vehículos
+        'vehicle-plate-states' => ['table' => 'vehicle_plate_states', 'title' => 'Estados que emiten la placa', 'column' => 'plate_state_id'],
+        'vehicle-types'        => ['table' => 'vehicle_types', 'title' => 'Tipos de vehículo', 'column' => 'vehicle_type_id'],
+        'vehicle-brands'       => ['table' => 'vehicle_brands', 'title' => 'Marcas de vehículo', 'column' => 'brand_id'],
     ];
 
     /**

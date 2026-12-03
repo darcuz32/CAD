@@ -14,7 +14,7 @@ class IncidentCorporationRequestModel extends Model
     protected $table          = 'incident_corporation_requests';
     protected $primaryKey     = 'id';
     protected $returnType     = 'array';
-    protected $useSoftDeletes = false;
+    protected $useSoftDeletes = true;
     protected $allowedFields  = [];
     protected $useTimestamps  = false;
 
@@ -25,7 +25,7 @@ class IncidentCorporationRequestModel extends Model
      */
     public function listForIncident(int $baseId): array
     {
-        return $this->db->table('incident_corporation_requests r')
+        return $this->db->table('incident_corporation_requests r')->where('r.deleted_at', null)
             ->select('r.id, r.corporation_id, r.status, c.code, c.name, d.folio AS dispatch_folio', false)
             ->join('corporations c', 'c.id = r.corporation_id')
             ->join('incident_dispatches d', 'd.id = r.dispatch_id', 'left')
@@ -42,6 +42,7 @@ class IncidentCorporationRequestModel extends Model
     public function draftsForBase(int $baseId): array
     {
         return $this->db->table($this->table)
+            ->where('deleted_at', null)
             ->where('incident_id', $baseId)
             ->where('status', 'draft')
             ->get()->getResultArray();
@@ -50,6 +51,7 @@ class IncidentCorporationRequestModel extends Model
     public function existsFor(int $incidentId, int $corporationId): bool
     {
         return $this->db->table($this->table)
+            ->where('deleted_at', null)
             ->where('incident_id', $incidentId)
             ->where('corporation_id', $corporationId)
             ->countAllResults() > 0;
@@ -60,6 +62,15 @@ class IncidentCorporationRequestModel extends Model
      */
     public function insertRequest(array $data): void
     {
+        // Si la corporación se quitó antes (borrado lógico), se vuelve a activar la misma fila: el par es único.
+        $previous = $this->db->table($this->table)->where('incident_id', $data['incident_id'])->where('corporation_id', $data['corporation_id'])->get()->getRowArray();
+
+        if ($previous !== null) {
+            $this->db->table($this->table)->where('id', (int) $previous['id'])->update($data + ['deleted_at' => null]);
+
+            return;
+        }
+
         $this->db->table($this->table)->insert($data);
     }
 
@@ -69,6 +80,7 @@ class IncidentCorporationRequestModel extends Model
     public function markDispatched(int $baseId, int $corporationId, int $dispatchId): void
     {
         $this->db->table($this->table)
+            ->where('deleted_at', null)
             ->where('incident_id', $baseId)
             ->where('corporation_id', $corporationId)
             ->update(['status' => 'dispatched', 'dispatch_id' => $dispatchId]);
@@ -81,11 +93,11 @@ class IncidentCorporationRequestModel extends Model
      */
     public function findForIncident(int $requestId, int $incidentId): ?array
     {
-        return $this->db->table($this->table)->where('id', $requestId)->where('incident_id', $incidentId)->get()->getRowArray();
+        return $this->db->table($this->table)->where('deleted_at', null)->where('id', $requestId)->where('incident_id', $incidentId)->get()->getRowArray();
     }
 
     public function deleteRequest(int $requestId): void
     {
-        $this->db->table($this->table)->where('id', $requestId)->delete();
+        $this->db->table($this->table)->where('id', $requestId)->update(['deleted_at' => date('Y-m-d H:i:s')]);
     }
 }

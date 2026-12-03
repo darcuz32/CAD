@@ -14,7 +14,7 @@ class IncidentLinkModel extends Model
     protected $table          = 'incident_links';
     protected $primaryKey     = 'id';
     protected $returnType     = 'array';
-    protected $useSoftDeletes = false;
+    protected $useSoftDeletes = true;
     protected $allowedFields  = [];
     protected $useTimestamps  = false;
 
@@ -41,6 +41,7 @@ class IncidentLinkModel extends Model
     private function linkedQuery(int $id): \CodeIgniter\Database\BaseBuilder
     {
         return $this->db->table($this->table)
+            ->where('deleted_at', null)
             ->groupStart()->where('incident_a_id', $id)->orWhere('incident_b_id', $id)->groupEnd();
     }
 
@@ -49,7 +50,7 @@ class IncidentLinkModel extends Model
      */
     public function existsPair(int $a, int $b): bool
     {
-        return $this->db->table($this->table)->where('incident_a_id', $a)->where('incident_b_id', $b)->countAllResults() > 0;
+        return $this->db->table($this->table)->where('incident_a_id', $a)->where('incident_b_id', $b)->where('deleted_at', null)->countAllResults() > 0;
     }
 
     /**
@@ -57,14 +58,50 @@ class IncidentLinkModel extends Model
      */
     public function insertLink(int $a, int $b, int $userId): int
     {
+        $now = date('Y-m-d H:i:s');
+
+        // Si el par se desligó antes (borrado lógico), se reactiva el mismo vínculo: el par es único en la base.
+        $previous = $this->db->table($this->table)->where('incident_a_id', $a)->where('incident_b_id', $b)->get()->getRowArray();
+
+        if ($previous !== null) {
+            $this->db->table($this->table)->where('id', (int) $previous['id'])->update([
+                'deleted_at' => null,
+                'created_by' => $userId,
+                'created_at' => $now,
+            ]);
+
+            return (int) $previous['id'];
+        }
+
         $this->db->table($this->table)->insert([
             'incident_a_id' => $a,
             'incident_b_id' => $b,
             'created_by'    => $userId,
-            'created_at'    => date('Y-m-d H:i:s'),
+            'created_at'    => $now,
         ]);
 
         return (int) $this->db->insertID();
     }
 
+    /**
+     * El vínculo entre dos incidentes (a y b en orden), o null si no están ligados.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function findPair(int $a, int $b): ?array
+    {
+        return $this->db->table($this->table)->where('incident_a_id', $a)->where('incident_b_id', $b)->where('deleted_at', null)->get()->getRowArray();
+    }
+
+    /**
+     * Desliga el par marcándolo como eliminado (borrado lógico).
+     */
+    public function deletePair(int $a, int $b): void
+    {
+        $this->db->table($this->table)
+            ->where('incident_a_id', $a)
+            ->where('incident_b_id', $b)
+            ->where('deleted_at', null)
+            ->update(['deleted_at' => date('Y-m-d H:i:s')]);
+    }
 }

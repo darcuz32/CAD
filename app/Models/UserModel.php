@@ -50,7 +50,7 @@ class UserModel extends ShieldUserModel
     public function groupNamesSql(): string
     {
         return '(SELECT GROUP_CONCAT(g.`group` ORDER BY g.`group` SEPARATOR \', \')
-                  FROM auth_groups_users g WHERE g.user_id = u.id)';
+                  FROM auth_groups_users g WHERE g.user_id = u.id AND g.deleted_at IS NULL)';
     }
 
     /**
@@ -108,11 +108,11 @@ class UserModel extends ShieldUserModel
                  WHERE u.deleted_at IS NULL
                    AND (
                         EXISTS (SELECT 1 FROM auth_permissions_users p
-                                 WHERE p.user_id = u.id AND p.permission = ?)
+                                 WHERE p.user_id = u.id AND p.permission = ? AND p.deleted_at IS NULL)
                      OR EXISTS (SELECT 1 FROM auth_groups_users g
-                                  JOIN auth_roles r ON r.name = g.group
+                                  JOIN auth_roles r ON r.name = g.group AND r.deleted_at IS NULL
                                   JOIN auth_role_permissions rp ON rp.role_id = r.id
-                                 WHERE g.user_id = u.id AND rp.permission IN (?, ?))
+                                 WHERE g.user_id = u.id AND g.deleted_at IS NULL AND rp.deleted_at IS NULL AND rp.permission IN (?, ?))
                    )';
 
         return (int) $this->db->query($sql, [$permission, $permission, $allPermission])->getRow()->total;

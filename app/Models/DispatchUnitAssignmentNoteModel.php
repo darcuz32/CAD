@@ -50,4 +50,22 @@ class DispatchUnitAssignmentNoteModel extends Model
         return (int) $this->db->insertID();
     }
 
+    /**
+     * Nota única de una asignación, o null si todavía no tiene.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function findForAssignment(int $assignmentId): ?array
+    {
+        return $this->db->table($this->table)->where('assignment_id', $assignmentId)->orderBy('id', 'ASC')->get()->getRowArray();
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     */
+    public function updateNote(int $id, array $data): void
+    {
+        $this->db->table($this->table)->where('id', $id)->update($data);
+    }
+
 }

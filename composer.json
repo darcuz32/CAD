@@ -13,7 +13,9 @@
         "php": "^8.2",
         "codeigniter4/framework": "^4.7",
         "codeigniter4/shield": "^1.4",
-        "seld/cli-prompt": "^1.0"
+        "dompdf/dompdf": "^3.1",
+        "seld/cli-prompt": "^1.0",
+        "workerman/workerman": "^5.2"
     },
     "require-dev": {
         "fakerphp/faker": "^1.9",

@@ -14,7 +14,7 @@ class AuthRolePermissionModel extends Model
     protected $table          = 'auth_role_permissions';
     protected $primaryKey     = 'id';
     protected $returnType     = 'array';
-    protected $useSoftDeletes = false;
+    protected $useSoftDeletes = true;
     protected $allowedFields  = [];
     protected $useTimestamps  = false;
 
@@ -25,7 +25,7 @@ class AuthRolePermissionModel extends Model
      */
     public function allGrantsOrdered(): array
     {
-        return $this->db->table($this->table)->orderBy('permission', 'ASC')->get()->getResultArray();
+        return $this->db->table($this->table)->where('deleted_at', null)->orderBy('permission', 'ASC')->get()->getResultArray();
     }
 
     /**
@@ -36,7 +36,7 @@ class AuthRolePermissionModel extends Model
     public function permissionsOfRole(int $roleId): array
     {
         return array_column(
-            $this->db->table($this->table)->select('permission')->where('role_id', $roleId)->get()->getResultArray(),
+            $this->db->table($this->table)->where('deleted_at', null)->select('permission')->where('role_id', $roleId)->get()->getResultArray(),
             'permission',
         );
     }
@@ -44,6 +44,7 @@ class AuthRolePermissionModel extends Model
     public function hasAll(int $roleId, string $allPermission): bool
     {
         return $this->db->table($this->table)
+            ->where('deleted_at', null)
             ->where('role_id', $roleId)
             ->where('permission', $allPermission)
             ->countAllResults() > 0;
@@ -56,20 +57,37 @@ class AuthRolePermissionModel extends Model
      */
     public function replaceForRole(int $roleId, array $permissions): void
     {
-        $this->deleteForRole($roleId);
+        $now = date('Y-m-d H:i:s');
+
+        // Todas las filas del rol, también las borradas: el par (rol, permiso) es único en la base.
+        $rows = [];
+
+        foreach ($this->db->table($this->table)->where('role_id', $roleId)->get()->getResultArray() as $row) {
+            $rows[$row['permission']] = $row;
+        }
+
+        foreach ($rows as $permission => $row) {
+            if ($row['deleted_at'] === null && ! in_array($permission, $permissions, true)) {
+                $this->db->table($this->table)->where('id', (int) $row['id'])->update(['deleted_at' => $now]);
+            }
+        }
 
         foreach ($permissions as $permission) {
-            $this->db->table($this->table)->insert([
-                'role_id'    => $roleId,
-                'permission' => $permission,
-                'created_at' => date('Y-m-d H:i:s'),
-            ]);
+            if (isset($rows[$permission])) {
+                if ($rows[$permission]['deleted_at'] !== null) {
+                    $this->db->table($this->table)->where('id', (int) $rows[$permission]['id'])->update(['deleted_at' => null]);
+                }
+
+                continue;
+            }
+
+            $this->db->table($this->table)->insert(['role_id' => $roleId, 'permission' => $permission, 'created_at' => $now]);
         }
     }
 
     public function deleteForRole(int $roleId): void
     {
-        $this->db->table($this->table)->where('role_id', $roleId)->delete();
+        $this->db->table($this->table)->where('role_id', $roleId)->update(['deleted_at' => date('Y-m-d H:i:s')]);
     }
 
     /**
@@ -83,6 +101,9 @@ class AuthRolePermissionModel extends Model
             ->select('rp.permission')
             ->join('auth_roles r', 'r.name = g.group')
             ->join('auth_role_permissions rp', 'rp.role_id = r.id')
+            ->where('g.deleted_at', null)
+            ->where('r.deleted_at', null)
+            ->where('rp.deleted_at', null)
             ->where('g.user_id', $userId)
             ->get()->getResultArray();
 

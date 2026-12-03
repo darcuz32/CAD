@@ -15,7 +15,7 @@ class AttentionMatrixModel extends Model
     protected $table          = 'attention_matrix';
     protected $primaryKey     = 'id';
     protected $returnType     = 'array';
-    protected $useSoftDeletes = false;
+    protected $useSoftDeletes = true;
     protected $allowedFields  = ['incident_type_id', 'corporation_id'];
     protected $useTimestamps  = true;
     protected $dateFormat     = 'datetime';
@@ -29,7 +29,7 @@ class AttentionMatrixModel extends Model
      */
     public function groupedRows(): array
     {
-        return $this->db->table('attention_matrix m')
+        return $this->db->table('attention_matrix m')->where('m.deleted_at', null)
             ->select('m.incident_type_id, m.corporation_id, t.code AS type_code, t.name AS type_name, c.code AS corp_code, c.name AS corp_name')
             ->join('incident_types t', 't.id = m.incident_type_id')
             ->join('corporations c', 'c.id = m.corporation_id')
@@ -40,7 +40,7 @@ class AttentionMatrixModel extends Model
 
     public function typeHasMatrix(int $typeId): bool
     {
-        return $this->db->table($this->table)->where('incident_type_id', $typeId)->countAllResults() > 0;
+        return $this->db->table($this->table)->where('deleted_at', null)->where('incident_type_id', $typeId)->countAllResults() > 0;
     }
 
     /**
@@ -50,7 +50,7 @@ class AttentionMatrixModel extends Model
      */
     public function corporationsFor(int $typeId): array
     {
-        $rows = $this->db->table('attention_matrix m')
+        $rows = $this->db->table('attention_matrix m')->where('m.deleted_at', null)
             ->select('c.id, c.code, c.name')
             ->join('corporations c', 'c.id = m.corporation_id')
             ->where('m.incident_type_id', $typeId)
@@ -69,7 +69,7 @@ class AttentionMatrixModel extends Model
      */
     public function corporationIdsFor(int $typeId): array
     {
-        $rows = $this->db->table($this->table)->select('corporation_id')
+        $rows = $this->db->table($this->table)->where('deleted_at', null)->select('corporation_id')
             ->where('incident_type_id', $typeId)->orderBy('corporation_id')
             ->get()->getResultArray();
 
@@ -83,7 +83,7 @@ class AttentionMatrixModel extends Model
      */
     public function namesForType(int $typeId): array
     {
-        return $this->db->table('attention_matrix m')
+        return $this->db->table('attention_matrix m')->where('m.deleted_at', null)
             ->select('c.code, c.name')
             ->join('corporations c', 'c.id = m.corporation_id')
             ->where('m.incident_type_id', $typeId)
@@ -93,7 +93,7 @@ class AttentionMatrixModel extends Model
 
     public function deleteForType(int $typeId): void
     {
-        $this->db->table($this->table)->where('incident_type_id', $typeId)->delete();
+        $this->db->table($this->table)->where('deleted_at', null)->where('incident_type_id', $typeId)->update(['deleted_at' => date('Y-m-d H:i:s')]);
     }
 
     /**
@@ -105,13 +105,32 @@ class AttentionMatrixModel extends Model
      */
     public function replaceCorporations(int $typeId, array $ids): void
     {
-        $this->db->transStart();
-
-        $this->deleteForType($typeId);
-
         $now = date('Y-m-d H:i:s');
 
+        $this->db->transStart();
+
+        // Todas las filas del tipo, también las borradas: el par (tipo, corporación) es único en la base.
+        $rows = [];
+
+        foreach ($this->db->table($this->table)->where('incident_type_id', $typeId)->get()->getResultArray() as $row) {
+            $rows[(int) $row['corporation_id']] = $row;
+        }
+
+        foreach ($rows as $corporationId => $row) {
+            if ($row['deleted_at'] === null && ! in_array($corporationId, $ids, true)) {
+                $this->db->table($this->table)->where('id', (int) $row['id'])->update(['deleted_at' => $now, 'updated_at' => $now]);
+            }
+        }
+
         foreach ($ids as $corporationId) {
+            if (isset($rows[$corporationId])) {
+                if ($rows[$corporationId]['deleted_at'] !== null) {
+                    $this->db->table($this->table)->where('id', (int) $rows[$corporationId]['id'])->update(['deleted_at' => null, 'updated_at' => $now]);
+                }
+
+                continue;
+            }
+
             $this->db->table($this->table)->insert([
                 'incident_type_id' => $typeId,
                 'corporation_id'   => $corporationId,
@@ -130,6 +149,7 @@ class AttentionMatrixModel extends Model
     public function inMatrix(int $typeId, int $corporationId): bool
     {
         return $this->db->table($this->table)
+            ->where('deleted_at', null)
             ->where('incident_type_id', $typeId)
             ->where('corporation_id', $corporationId)
             ->countAllResults() > 0;

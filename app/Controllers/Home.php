@@ -12,7 +12,7 @@ class Home extends BaseController
 {
     public function index(): string
     {
-        // Con servicio: Inicio muestra su servicio. Sin servicio: el servicio se elige en el menú (?service=).
+        // Inicio muestra el servicio asignado al usuario. Quien no tiene servicio y ve todo elige uno desde el menú.
         $serviceId = EmergencyScope::ownServiceId() ?? $this->requestedService();
 
         return view('home', [
@@ -22,19 +22,25 @@ class Home extends BaseController
         ]);
     }
 
-    public function denied(): string
-    {
-        return view('access_denied');
-    }
-
     /**
-     * Servicio elegido con ?service= (solo si existe).
+     * Servicio elegido en el menú (?service=): solo para quien ve todos los servicios.
      */
     private function requestedService(): ?int
     {
+        $user = auth()->user();
+
+        if (! $user->can('incidents.supervise') && ! $user->inGroup('admin')) {
+            return null;
+        }
+
         $id = (int) $this->request->getGet('service');
 
         return $id > 0 && model(EmergencyServiceModel::class)->find($id) !== null ? $id : null;
+    }
+
+    public function denied(): string
+    {
+        return view('access_denied');
     }
 
     /**
@@ -50,6 +56,7 @@ class Home extends BaseController
             'phone_types', 'contact_means', 'extortion_types', 'identities', 'delivered_goods',
             'injury_causes', 'person_types', 'custodies', 'weapons', 'injury_roles', 'injuries', 'illnesses',
             'marital_statuses', 'schooling_levels', 'occupations', 'countries',
+            'vehicle_plate_states', 'vehicle_types', 'vehicle_brands',
         ] as $table) {
             $options[$table] = CatalogModel::forTable($table)->listOrdered();
         }

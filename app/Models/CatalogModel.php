@@ -15,7 +15,7 @@ class CatalogModel extends Model
     protected $table          = 'phone_types';
     protected $primaryKey     = 'id';
     protected $returnType     = 'array';
-    protected $useSoftDeletes = false;
+    protected $useSoftDeletes = true;
     protected $allowedFields  = ['name'];
     protected $useTimestamps  = true;
     protected $dateFormat     = 'datetime';
@@ -48,7 +48,7 @@ class CatalogModel extends Model
      */
     public function nameTaken(string $name, ?int $ignoreId = null): bool
     {
-        $query = $this->db->table($this->table)->where('name', $name);
+        $query = $this->db->table($this->table)->where('deleted_at', null)->where('name', $name);
 
         if ($ignoreId !== null) {
             $query->where('id !=', $ignoreId);
@@ -81,7 +81,7 @@ class CatalogModel extends Model
      */
     public function exists(int $id): bool
     {
-        return $this->db->table($this->table)->where('id', $id)->countAllResults() > 0;
+        return $this->db->table($this->table)->where('deleted_at', null)->where('id', $id)->countAllResults() > 0;
     }
 
 }

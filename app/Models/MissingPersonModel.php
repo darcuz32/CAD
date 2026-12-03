@@ -17,8 +17,9 @@ class MissingPersonModel extends Model
     protected $table          = 'missing_persons';
     protected $primaryKey     = 'id';
     protected $returnType     = 'array';
-    protected $useSoftDeletes = false;
+    protected $useSoftDeletes = true;
     protected $allowedFields  = [
+        'dispatch_id',
         'incident_id', 'first_name', 'second_name', 'paternal_surname', 'maternal_surname', 'sex', 'age',
         'physical_description', 'clothing', 'last_seen', 'notes', 'created_by', 'created_at',
     ];

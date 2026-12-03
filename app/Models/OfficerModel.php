@@ -14,7 +14,7 @@ class OfficerModel extends Model
     protected $table          = 'officers';
     protected $primaryKey     = 'id';
     protected $returnType     = 'array';
-    protected $useSoftDeletes = false;
+    protected $useSoftDeletes = true;
     protected $allowedFields  = ['corporation_id', 'first_name', 'paternal_surname', 'maternal_surname', 'charge'];
     protected $useTimestamps  = true;
     protected $dateFormat     = 'datetime';
@@ -28,7 +28,7 @@ class OfficerModel extends Model
      */
     public function listWithCorporation(): array
     {
-        return $this->db->table('officers o')
+        return $this->db->table('officers o')->where('o.deleted_at', null)
             ->select('o.id, o.first_name, o.paternal_surname, o.maternal_surname, o.charge, c.code AS corporation_code, c.name AS corporation_name', false)
             ->join('corporations c', 'c.id = o.corporation_id')
             ->orderBy('c.code', 'ASC')
@@ -51,7 +51,7 @@ class OfficerModel extends Model
      */
     public function listForSelect(): array
     {
-        return $this->db->table('officers o')
+        return $this->db->table('officers o')->where('o.deleted_at', null)
             ->select('o.id, o.first_name, o.paternal_surname, o.maternal_surname, o.charge, c.code AS corp', false)
             ->join('corporations c', 'c.id = o.corporation_id')
             ->orderBy('o.first_name', 'ASC')

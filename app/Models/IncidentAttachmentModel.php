@@ -17,8 +17,9 @@ class IncidentAttachmentModel extends Model
     protected $table          = 'incident_attachments';
     protected $primaryKey     = 'id';
     protected $returnType     = 'array';
-    protected $useSoftDeletes = false;
+    protected $useSoftDeletes = true;
     protected $allowedFields  = [
+        'dispatch_id',
         'incident_id', 'original_name', 'stored_name', 'mime_type', 'size_bytes', 'description', 'created_by', 'created_at',
     ];
     protected $useTimestamps  = false;

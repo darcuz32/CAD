@@ -1,0 +1,84 @@
+base de datos recreada
+
+CodeIgniter v4.7.6 Command Line Tool - Server Time: 2026-12-03 20:14:03 UTC+00:00
+
+Running all new migrations...
+	Running: (CodeIgniter\Shield) 2020-12-28-223112_CodeIgniter\Shield\Database\Migrations\CreateAuthTables
+Migrations complete.
+
+CodeIgniter v4.7.6 Command Line Tool - Server Time: 2026-12-03 20:14:06 UTC+00:00
+
+Running all new migrations...
+	Running: (CodeIgniter\Settings) 2021-07-04-041948_CodeIgniter\Settings\Database\Migrations\CreateSettingsTable
+	Running: (CodeIgniter\Settings) 2021-11-14-143905_CodeIgniter\Settings\Database\Migrations\AddContextColumn
+	Running: (CodeIgniter\Settings) 2026-07-20-181246_CodeIgniter\Settings\Database\Migrations\ConvertSqlsrvValueColumn
+Migrations complete.
+
+CodeIgniter v4.7.6 Command Line Tool - Server Time: 2026-12-03 20:14:06 UTC+00:00
+
+Running all new migrations...
+	Running: (App) 2026-12-04-000001_App\Database\Migrations\CreateAuditLogs
+	Running: (App) 2026-12-04-000002_App\Database\Migrations\CreateAuthRolePermissions
+	Running: (App) 2026-12-04-000003_App\Database\Migrations\CreateAuthRoles
+	Running: (App) 2026-12-04-000004_App\Database\Migrations\CreateCancelReasons
+	Running: (App) 2026-12-04-000005_App\Database\Migrations\CreateCloseReasons
+	Running: (App) 2026-12-04-000006_App\Database\Migrations\CreateContactMeans
+	Running: (App) 2026-12-04-000007_App\Database\Migrations\CreateCountries
+	Running: (App) 2026-12-04-000008_App\Database\Migrations\CreateCustodies
+	Running: (App) 2026-12-04-000009_App\Database\Migrations\CreateCustomFormats
+	Running: (App) 2026-12-04-000010_App\Database\Migrations\CreateDeliveredGoods
+	Running: (App) 2026-12-04-000011_App\Database\Migrations\CreateEmergencyServices
+	Running: (App) 2026-12-04-000012_App\Database\Migrations\CreateExtortionTypes
+	Running: (App) 2026-12-04-000013_App\Database\Migrations\CreateIdentities
+	Running: (App) 2026-12-04-000014_App\Database\Migrations\CreateIllnesses
+	Running: (App) 2026-12-04-000015_App\Database\Migrations\CreateIncidentCounters
+	Running: (App) 2026-12-04-000016_App\Database\Migrations\CreateIncidentServices
+	Running: (App) 2026-12-04-000017_App\Database\Migrations\CreateIncidentTypes
+	Running: (App) 2026-12-04-000018_App\Database\Migrations\CreateInjuries
+	Running: (App) 2026-12-04-000019_App\Database\Migrations\CreateInjuryCauses
+	Running: (App) 2026-12-04-000020_App\Database\Migrations\CreateInjuryRoles
+	Running: (App) 2026-12-04-000021_App\Database\Migrations\CreateMaritalStatuses
+	Running: (App) 2026-12-04-000022_App\Database\Migrations\CreateOccupations
+	Running: (App) 2026-12-04-000023_App\Database\Migrations\CreatePersonTypes
+	Running: (App) 2026-12-04-000024_App\Database\Migrations\CreatePhoneTypes
+	Running: (App) 2026-12-04-000025_App\Database\Migrations\CreateReceptionModes
+	Running: (App) 2026-12-04-000026_App\Database\Migrations\CreateSchoolingLevels
+	Running: (App) 2026-12-04-000027_App\Database\Migrations\CreateSubzones
+	Running: (App) 2026-12-04-000028_App\Database\Migrations\CreateVehicleBrands
+	Running: (App) 2026-12-04-000029_App\Database\Migrations\CreateVehicleModels
+	Running: (App) 2026-12-04-000030_App\Database\Migrations\CreateVehiclePlateStates
+	Running: (App) 2026-12-04-000031_App\Database\Migrations\CreateVehicleTypes
+	Running: (App) 2026-12-04-000032_App\Database\Migrations\CreateWeapons
+	Running: (App) 2026-12-04-000033_App\Database\Migrations\CreateZcCodes
+	Running: (App) 2026-12-04-000034_App\Database\Migrations\CreateZones
+	Running: (App) 2026-12-04-000035_App\Database\Migrations\CreateCorporations
+	Running: (App) 2026-12-04-000036_App\Database\Migrations\CreateIncidentSubtypes
+	Running: (App) 2026-12-04-000037_App\Database\Migrations\CreateIncidents
+	Running: (App) 2026-12-04-000038_App\Database\Migrations\CreateOfficers
+	Running: (App) 2026-12-04-000039_App\Database\Migrations\CreateUnits
+	Running: (App) 2026-12-04-000040_App\Database\Migrations\CreateAttentionMatrix
+	Running: (App) 2026-12-04-000041_App\Database\Migrations\CreateIncidentDispatches
+	Running: (App) 2026-12-04-000042_App\Database\Migrations\CreateIncidentLinks
+	Running: (App) 2026-12-04-000043_App\Database\Migrations\CreateIncidentNotes
+	Running: (App) 2026-12-04-000044_App\Database\Migrations\CreateInjured
+	Running: (App) 2026-12-04-000045_App\Database\Migrations\CreateMissingPersons
+	Running: (App) 2026-12-04-000046_App\Database\Migrations\CreateStolenVehicles
+	Running: (App) 2026-12-04-000047_App\Database\Migrations\CreateVehicles
+	Running: (App) 2026-12-04-000048_App\Database\Migrations\CreateAggressors
+	Running: (App) 2026-12-04-000049_App\Database\Migrations\CreateDetainees
+	Running: (App) 2026-12-04-000050_App\Database\Migrations\CreateDispatchUnitAssignments
+	Running: (App) 2026-12-04-000051_App\Database\Migrations\CreateExtortions
+	Running: (App) 2026-12-04-000052_App\Database\Migrations\CreateIncidentAttachments
+	Running: (App) 2026-12-04-000053_App\Database\Migrations\CreateIncidentCorporationRequests
+	Running: (App) 2026-12-04-000054_App\Database\Migrations\CreateDispatchUnitAssignmentNotes
+	Running: (App) 2026-12-04-000055_App\Database\Migrations\AlterUsersForOperations
+Migrations complete.
+
+CodeIgniter v4.7.6 Command Line Tool - Server Time: 2026-12-03 20:14:41 UTC+00:00
+
+Seeded: App\Database\Seeds\InitialStateSeeder
+
+CodeIgniter v4.7.6 Command Line Tool - Server Time: 2026-12-03 20:14:44 UTC+00:00
+
+Seeded: App\Database\Seeds\IncidentCatalogueSeeder
+listo: estado inicial, catálogos, tipos de incidente, unidades y usuarios (contraseña: Demo12345!)

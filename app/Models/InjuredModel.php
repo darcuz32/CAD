@@ -17,8 +17,9 @@ class InjuredModel extends Model
     protected $table          = 'injured';
     protected $primaryKey     = 'id';
     protected $returnType     = 'array';
-    protected $useSoftDeletes = false;
+    protected $useSoftDeletes = true;
     protected $allowedFields  = [
+        'dispatch_id',
         'incident_id', 'cause_id', 'result_flag', 'description', 'unit', 'base',
         'injured_first_name', 'injured_paternal_surname', 'injured_maternal_surname', 'injured_address',
         'doctor_first_name', 'doctor_paternal_surname', 'doctor_maternal_surname',

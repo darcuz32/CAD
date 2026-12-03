@@ -52,6 +52,7 @@ class Corporations extends BaseController
         return view('corporations/form', [
             'corporation' => null,
             'action'      => url_to('corporations.create'),
+            'catalogs'    => $this->catalogOptions(),
         ]);
     }
 
@@ -80,6 +81,7 @@ class Corporations extends BaseController
         return view('corporations/form', [
             'corporation' => $corporation,
             'action'      => url_to('corporations.update', $id),
+            'catalogs'    => $this->catalogOptions(),
         ]);
     }
 
@@ -123,8 +125,12 @@ class Corporations extends BaseController
     private function input(): array
     {
         return [
-            'code' => trim((string) $this->request->getPost('code')),
-            'name' => trim((string) $this->request->getPost('name')),
+            'code'       => trim((string) $this->request->getPost('code')),
+            'name'       => trim((string) $this->request->getPost('name')),
+            'service_id' => $this->catalogId('service_id'),
+            'zone_id'    => $this->catalogId('zone_id'),
+            'subzone_id' => $this->catalogId('subzone_id'),
+            'zc_id'      => $this->catalogId('zc_id'),
         ];
     }
 
@@ -143,11 +149,49 @@ class Corporations extends BaseController
             return 'El nombre es obligatorio (máximo 100 caracteres).';
         }
 
+        // Servicio, zona, subzona y ZC: vacío, o un registro que exista en su catálogo.
+        foreach (self::CATALOG_TABLES as $field => $table) {
+            if ($input[$field] !== null && ! \App\Models\CatalogModel::forTable($table)->exists($input[$field])) {
+                return 'Una de las opciones de catálogo (servicio, zona, subzona o ZC) no existe.';
+            }
+        }
+
         if (model(CorporationModel::class)->codeTaken($input['code'], $ignoreId)) {
             return 'Ya existe una corporación con ese código.';
         }
 
         return null;
+    }
+
+    /** Tabla de catálogo de cada campo de la corporación. */
+    private const CATALOG_TABLES = [
+        'service_id' => 'incident_services',
+        'zone_id'    => 'zones',
+        'subzone_id' => 'subzones',
+        'zc_id'      => 'zc_codes',
+    ];
+
+    /**
+     * Opciones de los selectores de servicio, zona, subzona y ZC.
+     *
+     * @return array<string, list<array<string, mixed>>>
+     */
+    private function catalogOptions(): array
+    {
+        $options = [];
+
+        foreach (self::CATALOG_TABLES as $field => $table) {
+            $options[$field] = \App\Models\CatalogModel::forTable($table)->listOrdered();
+        }
+
+        return $options;
+    }
+
+    private function catalogId(string $field): ?int
+    {
+        $value = (string) $this->request->getPost($field);
+
+        return $value === '' ? null : (int) $value;
     }
 
     /**
